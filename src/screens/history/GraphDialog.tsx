@@ -4,7 +4,7 @@ import { GAP_S } from "../../components/RoastChart";
 import { LANES, RoastSheet, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, endOf, xToTime, type SheetShow } from "../../components/RoastSheet";
 import type { RoastDetail } from "../../ipc/bindings/RoastDetail";
 import type { TempUnit } from "../../ipc/bindings/TempUnit";
-import { EVENTS, batchNumber, clock, elapsed, longDate, loss, rateToUnit, sharePct, temp, timeOfDay } from "../../lib/format";
+import { EVENTS, batchNumber, clock, longDate, loss, rateToUnit, sharePct, temp, timeOfDay } from "../../lib/format";;
 import { axisEnd, describe, nearest, resolve, type Aim, type Cursor } from "../../lib/graph";
 
 const CHIPS = [
@@ -167,7 +167,7 @@ export function GraphDialog({ detail, profile, unit, show, onShow, onMoveTp, onC
             <div className="small gd-phases">
               {([["Drying", phases.drying, phases.dryingShare, 0], ["Maillard", phases.maillard, phases.maillardShare, 0], ["Development", phases.development, phases.developmentShare, 1]] as const).map(([name, seconds, share, decimals]) => (
                 <span key={name}>
-                  <span className="muted">{name}</span> <b>{seconds == null ? "—" : elapsed(seconds)}</b>
+                  <span className="muted">{name}</span> <b>{seconds == null ? "—" : clock(seconds)}</b>
                   {seconds != null && <span className="muted"> {sharePct(share, decimals)}</span>}
                 </span>
               ))}
@@ -221,7 +221,7 @@ export function GraphDialog({ detail, profile, unit, show, onShow, onMoveTp, onC
             </div>
             <div className="divider" />
             <div className="gd-totals">
-              <div className="stat"><span className="xs muted">Total</span><b>{elapsed(phases.total)}</b></div>
+              <div className="stat"><span className="xs muted">Total</span><b>{clock(phases.total)}</b></div>
               <div className="stat"><span className="xs muted">Weight loss</span><b>{loss(roast.greenWeightG, roast.roastedWeightG)}</b></div>
             </div>
             <p className="xs muted gd-hint">Hover an event here or near its marker on the graph to jump the cursor to it. Click to pin. ← → step 1 s, Shift for 10 s. Esc closes.</p>

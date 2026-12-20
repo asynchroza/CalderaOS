@@ -1,7 +1,7 @@
 // The development block beside the roast timer, and the strip of phases above the graph.
 // Both only show what Rust worked out (`Phases`): nothing here adds up a roast.
 import type { Phases } from "../ipc/bindings/Phases";
-import { PHASE_NAMES, elapsed, sharePct } from "../lib/format";
+import { PHASE_NAMES, sharePct, clock } from "../lib/format";;
 
 /** Development time and its share of the roast. Keeps its place before first crack. */
 export function DevelopmentBlock({ phases }: { phases: Phases }) {
@@ -11,7 +11,7 @@ export function DevelopmentBlock({ phases }: { phases: Phases }) {
     <div
       className="dev"
       role="group"
-      aria-label={started ? `Development ${elapsed(development)}, ${(developmentShare ?? 0).toFixed(1)} percent of the roast` : "Development not started"}
+      aria-label={started ? `Development ${clock(development)}, ${(developmentShare ?? 0).toFixed(1)} percent of the roast` : "Development not started"}
     >
       <div className="mlabel dev-label">
         <span className="dot" style={{ width: 7, height: 7, background: "var(--p3)" }} />
@@ -21,7 +21,7 @@ export function DevelopmentBlock({ phases }: { phases: Phases }) {
       <div className="dev-values">
         {started ? (
           <>
-            <span>{elapsed(development)}</span>
+            <span>{clock(development)}</span>
             <span>{sharePct(developmentShare, 1)}</span>
           </>
         ) : (
@@ -57,7 +57,7 @@ export function PhaseStrip({ phases }: { phases: Phases }) {
                 <span className="muted">—</span>
               ) : (
                 <>
-                  <b style={key === "development" ? { color: "var(--p3)" } : undefined}>{elapsed(seconds)}</b> <b>{sharePct(share, decimals)}</b>
+                  <b style={key === "development" ? { color: "var(--p3)" } : undefined}>{clock(seconds)}</b> <b>{sharePct(share, decimals)}</b>
                 </>
               )}
             </div>

@@ -5,7 +5,7 @@ import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
 import type { RorPoint } from "../ipc/bindings/RorPoint";
 import type { Sample } from "../ipc/bindings/Sample";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
-import { clock, elapsed, fromUnit, temp } from "../lib/format";
+import { clock, fromUnit, temp } from "../lib/format";;
 
 /** A pause longer than this between readings is drawn as a gap. */
 export const GAP_S = 5;
@@ -199,7 +199,7 @@ export const RoastChart = memo(function RoastChart(props: Props) {
             <g key={e.type} data-event={e.type}>
               <circle cx={X(e.t)} cy={Y(bt)} r={4} fill={c.dot} stroke="var(--p3)" strokeWidth={2} />
               <text x={X(e.t) - 10} y={Y(bt) - 10} textAnchor="end" fontSize={11} fontWeight={600} fill="var(--p3)" {...font}>
-                {`First crack${e.estimated ? " (est.)" : ""} ${elapsed(e.t)} · ${temp(bt, unit, 0)}`}
+                {`First crack${e.estimated ? " (est.)" : ""} ${clock(e.t)} · ${temp(bt, unit, 0)}`}
               </text>
             </g>
           );
