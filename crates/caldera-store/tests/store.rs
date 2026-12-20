@@ -1,4 +1,5 @@
 use caldera_core::model::*;
+use caldera_core::rules::default_always_rules;
 use caldera_core::settings::{MachineConfig, Settings};
 use caldera_store::Store;
 
@@ -62,13 +63,42 @@ fn settings_and_rules_persist() {
     assert!(dir.path().join("machines/kaleido-m2-lite.json").exists());
 
     let mut rules = store.load_rules().unwrap();
-    assert_eq!(rules.len(), 2);
+    assert_eq!(rules.len(), 3);
     rules.retain(|r| r.set == "always");
     store.save_rules("always", &[]).unwrap();
     store.save_rules("safety", &[]).unwrap();
     let after = store.load_rules().unwrap();
     assert_eq!(after.len(), 1, "safety comes back, an emptied set stays empty");
     assert!(after[0].locked);
+}
+
+#[test]
+fn a_default_rule_added_later_reaches_an_older_folder_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    // A folder from before the charge rule: only the drop rule, edited, and no note.
+    let mut old = default_always_rules();
+    old.retain(|r| r.id == "g_drop_cool");
+    old[0].enabled = false;
+    store.save_rules("always", &old).unwrap();
+
+    let ids = |store: &Store| -> Vec<String> {
+        let rules = store.load_rules().unwrap();
+        rules.into_iter().filter(|r| r.set == "always").map(|r| r.id).collect()
+    };
+    assert_eq!(ids(&store), ["g_charge_target", "g_drop_cool"]);
+    assert!(store.load_rules().unwrap().iter().any(|r| r.id == "g_drop_cool" && !r.enabled), "kept as it was");
+
+    // Deleted by the user, it stays deleted.
+    let mut rules = store.load_rules().unwrap();
+    rules.retain(|r| r.id == "g_drop_cool");
+    store.save_rules("always", &rules).unwrap();
+    assert_eq!(ids(&store), ["g_drop_cool"]);
+
+    // As does the drop rule, which every older folder was made with.
+    std::fs::remove_file(dir.path().join("defaults.json")).unwrap();
+    store.save_rules("always", &[]).unwrap();
+    assert_eq!(ids(&store), ["g_charge_target"]);
 }
 
 #[test]

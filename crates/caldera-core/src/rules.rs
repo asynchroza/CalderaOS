@@ -131,8 +131,20 @@ pub fn default_safety_rule() -> Rule {
     }
 }
 
+/// In the order a roast reaches them.
 pub fn default_always_rules() -> Vec<Rule> {
-    vec![Rule {
+    let at_charge = Rule {
+        id: "g_charge_target".into(),
+        set: SET_ALWAYS.into(),
+        name: "Target at charge".into(),
+        enabled: true,
+        locked: false,
+        trigger: Trigger::Event { event: EventType::Charge },
+        actions: vec![Action::Set { channel: Channel::Target, value: 230.0 }],
+        repeat: Repeat::Once,
+        hysteresis: None,
+    };
+    let after_drop = Rule {
         id: "g_drop_cool".into(),
         set: SET_ALWAYS.into(),
         name: "Cool down after drop".into(),
@@ -147,7 +159,8 @@ pub fn default_always_rules() -> Vec<Rule> {
         ],
         repeat: Repeat::Once,
         hysteresis: None,
-    }]
+    };
+    vec![at_charge, after_drop]
 }
 
 /// Safety, then every roast, then the selected profile; each in list order.

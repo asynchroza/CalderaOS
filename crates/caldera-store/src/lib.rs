@@ -185,18 +185,44 @@ impl Store {
     }
 
     /// All rules, writing the defaults on first use. The safety rule always exists.
-    pub fn load_rules(&self) -> io::Result<Vec<Rule>> {
-        for (set, defaults) in [(SET_SAFETY, vec![default_safety_rule()]), (SET_ALWAYS, default_always_rules())] {
-            let path = self.rules_path(set)?;
-            let existing: Option<Vec<Rule>> = read_json(&path)?;
-            let missing = match &existing {
-                None => true,
-                Some(rules) => set == SET_SAFETY && rules.is_empty(),
-            };
-            if missing {
-                write_json(&path, &defaults)?;
+    /// Gives a folder made by an earlier version the default rules that have appeared since.
+    /// Each is offered once, noted in `defaults.json`, so that deleting it afterwards sticks.
+    fn offer_new_defaults(&self) -> io::Result<()> {
+        /// What every folder without a note was made with.
+        const BEFORE_NOTES: &str = "g_drop_cool";
+        let note = self.root.join("defaults.json");
+        let path = self.rules_path(SET_ALWAYS)?;
+        let existing: Option<Vec<Rule>> = read_json(&path)?;
+        let offered: Option<Vec<String>> = read_json(&note)?;
+        let defaults = default_always_rules();
+        let all: Vec<String> = defaults.iter().map(|r| r.id.clone()).collect();
+        match existing {
+            None => write_json(&path, &defaults)?,
+            Some(mut rules) => {
+                let offered = offered.clone().unwrap_or_else(|| vec![BEFORE_NOTES.into()]);
+                let new: Vec<Rule> = defaults
+                    .into_iter()
+                    .filter(|d| !offered.contains(&d.id) && rules.iter().all(|r| r.id != d.id))
+                    .collect();
+                if !new.is_empty() {
+                    // First in the list, so that the user's own rules win where they disagree.
+                    rules.splice(0..0, new);
+                    write_json(&path, &rules)?;
+                }
             }
         }
+        if offered.as_ref() != Some(&all) {
+            write_json(&note, &all)?;
+        }
+        Ok(())
+    }
+
+    pub fn load_rules(&self) -> io::Result<Vec<Rule>> {
+        let safety = self.rules_path(SET_SAFETY)?;
+        if read_json::<Vec<Rule>>(&safety)?.is_none_or(|rules| rules.is_empty()) {
+            write_json(&safety, &vec![default_safety_rule()])?;
+        }
+        self.offer_new_defaults()?;
         let mut all = Vec::new();
         for path in json_files(&self.root.join("rules")) {
             let Some(set) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
@@ -305,10 +331,11 @@ impl Store {
     pub fn export_zip(&self, to: &Path) -> io::Result<()> {
         let mut zip = zip::ZipWriter::new(fs::File::create(to)?);
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        let mut queue: Vec<PathBuf> = ["settings.json", "machines", "profiles", "rules", "roasters", "roasts"]
-            .iter()
-            .map(|n| self.root.join(n))
-            .collect();
+        let mut queue: Vec<PathBuf> =
+            ["settings.json", "defaults.json", "machines", "profiles", "rules", "roasters", "roasts"]
+                .iter()
+                .map(|n| self.root.join(n))
+                .collect();
         while let Some(path) = queue.pop() {
             let hidden = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
             if hidden || path == to {

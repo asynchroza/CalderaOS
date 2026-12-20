@@ -152,12 +152,13 @@ fn automations_reach_the_roaster_and_survive_a_restart() {
     connect(&app);
 
     let at = |event| Trigger::Event { event };
-    let mut rules = vec![
+    // Listed as the app lists them: the defaults first, so the user's own target of 240 wins.
+    let mut rules = caldera_core::rules::default_always_rules();
+    rules.extend([
         rule("start", at(EventType::Charge), &[(Channel::Target, 240.0), (Channel::Heat, 70.0), (Channel::Air, 35.0)]),
         rule("later", Trigger::Time { after: EventType::Charge, seconds: 60.0 }, &[(Channel::Drum, 75.0)]),
         rule("dry", at(EventType::DryEnd), &[(Channel::Heat, 55.0)]),
-    ];
-    rules.extend(caldera_core::rules::default_always_rules());
+    ]);
     app.call(move |a| a.save_rules("always", rules)).unwrap().unwrap();
 
     send(&app, Intent::Charge);
@@ -190,7 +191,7 @@ fn automations_reach_the_roaster_and_survive_a_restart() {
     let id = library.roasts[0].id.clone();
     let saved = app.call(move |a| a.roast_detail(&id)).unwrap().unwrap();
     let ran: Vec<_> = saved.roast.automations_run.iter().map(|r| r.rule_id.as_str()).collect();
-    assert_eq!(ran, ["start", "later", "g_drop_cool"]);
+    assert_eq!(ran, ["g_charge_target", "start", "later", "g_drop_cool"]);
 
     drop(app);
     let (app, _events) = start(dir.path());
