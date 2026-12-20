@@ -3,6 +3,7 @@
 // the pointer.
 import { memo, type Ref, type SVGProps } from "react";
 import type { Event } from "../ipc/bindings/Event";
+import type { Phases } from "../ipc/bindings/Phases";
 import type { RorPoint } from "../ipc/bindings/RorPoint";
 import type { Sample } from "../ipc/bindings/Sample";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
@@ -53,6 +54,7 @@ function layout(height: number) {
 const laneY = (top: number, v: number) => top + 36 - (Math.max(0, Math.min(100, v)) / 100) * 32;
 
 interface Data {
+  phases: Phases;
   samples: Sample[];
   events: Event[];
   ror: RorPoint[];
@@ -62,23 +64,22 @@ interface Data {
   height?: number;
 }
 
-const Curves = memo(function Curves({ samples, events, ror, unit, show, height = SHEET_HEIGHT }: Data) {
+const Curves = memo(function Curves({ phases, samples, events, ror, unit, show, height = SHEET_HEIGHT }: Data) {
   const { extra, bottom, Y, YR } = layout(height);
   const end = endOf(samples, events);
   const tMax = axisEnd(end);
   const X = (t: number) => timeToX(t, tMax);
-  const at = (kind: Event["type"]) => events.find((e) => e.type === kind)?.t;
-  const dry = at("dry_end");
-  const fc = at("fc_start");
-  const phases = [
-    { from: 0, to: dry ?? fc ?? end, color: "var(--p1)" },
-    { from: dry, to: fc ?? end, color: "var(--p2)" },
-    { from: fc, to: end, color: "var(--p3)" },
+  // Where each phase starts, from the times Rust worked out.
+  const fcFrom = phases.development == null ? undefined : phases.total - phases.development;
+  const bars = [
+    { from: 0, to: Math.min(phases.drying ?? 0, fcFrom ?? Infinity), color: "var(--p1)" },
+    { from: phases.drying ?? 0, to: (phases.drying ?? 0) + (phases.maillard ?? 0), color: "var(--p2)", started: phases.maillard != null },
+    { from: fcFrom ?? 0, to: phases.total, color: "var(--p3)", started: fcFrom !== undefined },
   ];
 
   return (
     <>
-      {phases.map((p) => p.from !== undefined && p.to - p.from > 0 && (
+      {bars.map((p) => p.started !== false && p.to - p.from > 0 && (
         <rect key={p.color} x={X(p.from) + (p.from ? 2 : 0)} y={20} width={Math.max(0, X(p.to) - X(p.from) - 4)} height={6} rx={3} fill={p.color} />
       ))}
       <g stroke="var(--grid)">
@@ -113,7 +114,7 @@ type Props = Data & {
   svgRef?: Ref<SVGSVGElement>;
 } & Omit<SVGProps<SVGSVGElement>, "cursor" | "ref">;
 
-export function RoastSheet({ samples, events, ror, unit, show, height = SHEET_HEIGHT, cursor, pinned, svgRef, ...svg }: Props) {
+export function RoastSheet({ phases, samples, events, ror, unit, show, height = SHEET_HEIGHT, cursor, pinned, svgRef, ...svg }: Props) {
   const { extra, bottom, Y, YR } = layout(height);
   const tMax = axisEnd(endOf(samples, events));
   const X = (t: number) => timeToX(t, tMax);
@@ -126,7 +127,7 @@ export function RoastSheet({ samples, events, ror, unit, show, height = SHEET_HE
 
   return (
     <svg ref={svgRef} viewBox={`0 0 ${SHEET_WIDTH} ${height}`} preserveAspectRatio="xMidYMin meet" overflow="visible" fontFamily="Inter, sans-serif" {...svg}>
-      <Curves samples={samples} events={events} ror={ror} unit={unit} show={show} height={height} />
+      <Curves phases={phases} samples={samples} events={events} ror={ror} unit={unit} show={show} height={height} />
       {events.map((e) => {
         const bt = e.bt ?? nearest(samples, e.t, GAP_S)?.bt;
         return bt !== undefined && <circle key={e.type} data-event={e.type} cx={X(e.t)} cy={Y(bt)} r={cursor?.event?.type === e.type ? 6.5 : 4.5} fill="var(--s1)" stroke="var(--bt)" strokeWidth={2} />;

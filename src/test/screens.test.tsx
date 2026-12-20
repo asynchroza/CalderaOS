@@ -8,7 +8,7 @@ import { Onboarding } from "../screens/Onboarding";
 import { Roast } from "../screens/Roast";
 import { Settings } from "../screens/Settings";
 import { useStore } from "../store";
-import { appState, arrange, calls, intents, library, settings } from "./fixtures";
+import { appState, arrange, calls, intents, library, noPhases, settings } from "./fixtures";
 
 const show = (screenElement: React.ReactNode) => render(<MemoryRouter>{screenElement}</MemoryRouter>);
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -25,7 +25,7 @@ const detail = {
     events: [{ type: "tp", t: 68, bt: 91, auto: true }],
   },
   ror: [],
-  phases: { total: 600, drying: null, maillard: null, development: null, dtr: null },
+  phases: { ...noPhases, total: 600 },
 };
 
 describe("toasts and samples", () => {

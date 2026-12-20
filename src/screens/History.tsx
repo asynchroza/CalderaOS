@@ -7,7 +7,7 @@ import * as api from "../ipc/api";
 import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import { EVERYTHING, RoastSheet, type SheetShow } from "../components/RoastSheet";
-import { EVENTS, batchNumber, clock, longDate, loss, percent, shortDate, temp, timeOfDay } from "../lib/format";
+import { EVENTS, batchNumber, clock, elapsed, longDate, loss, percent, phaseText, shortDate, temp, timeOfDay } from "../lib/format";
 import { ordinal } from "../lib/thermal";
 import { useViewActive } from "../lib/view";
 import { attempt, send, useStore } from "../store";
@@ -141,16 +141,16 @@ export function History() {
               <h2 className="h2" style={{ marginTop: 2 }}>{roast.coffee || "Unnamed"}</h2>
             </div>
             <button ref={thumb} type="button" className="on-s2 detail-chart" aria-label="Open the roast graph" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-              <RoastSheet samples={roast.samples} events={roast.events} ror={detail.ror} unit={unit} show={EVERYTHING} aria-hidden="true" />
+              <RoastSheet phases={detail.phases} samples={roast.samples} events={roast.events} ror={detail.ror} unit={unit} show={EVERYTHING} aria-hidden="true" />
             </button>
             <div className="stats">
               {[
-                ["Total time", clock(phase.total)],
+                ["Total time", elapsed(phase.total)],
                 ["Drop bean temp", temp(drop?.bt, unit)],
                 ["Weight loss", loss(roast.greenWeightG, roast.roastedWeightG)],
-                ["Drying", span(phase.drying)],
-                ["Maillard", span(phase.maillard)],
-                ["Development", phase.development == null ? "—" : `${clock(phase.development)} · ${Math.round((phase.dtr ?? 0) * 100)}%`],
+                ["Drying", phaseText(phase.drying, phase.dryingShare)],
+                ["Maillard", phaseText(phase.maillard, phase.maillardShare)],
+                ["Development", phaseText(phase.development, phase.developmentShare, 1)],
               ].map(([name, value]) => (
                 <div className="stat" key={name}><span className="xs muted">{name}</span><b>{value}</b></div>
               ))}

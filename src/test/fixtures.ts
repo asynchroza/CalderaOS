@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { vi } from "vitest";
 import type { AppState } from "../ipc/bindings/AppState";
 import type { Library } from "../ipc/bindings/Library";
+import type { Phases } from "../ipc/bindings/Phases";
 import type { Rule } from "../ipc/bindings/Rule";
 import type { SessionView } from "../ipc/bindings/SessionView";
 import type { Settings } from "../ipc/bindings/Settings";
@@ -72,6 +73,20 @@ export const library: Library = {
   dataBytes: 0,
 };
 
+/** Phases as Rust works them out for a roast with nothing marked. */
+export const noPhases: Phases = {
+  total: 0,
+  finished: false,
+  current: "drying",
+  drying: null,
+  maillard: null,
+  development: null,
+  dryingShare: null,
+  maillardShare: null,
+  developmentShare: null,
+  dtr: null,
+};
+
 export function appState(session: Partial<SessionView> = {}, rest: Partial<AppState> = {}): AppState {
   return {
     session: {
@@ -84,7 +99,7 @@ export function appState(session: Partial<SessionView> = {}, rest: Partial<AppSt
       t: 0,
       coolingS: 0,
       events: [],
-      phases: { total: 0, drying: null, maillard: null, development: null, dtr: null },
+      phases: noPhases,
       nextStage: null,
       canUndo: false,
       setup: { profileId: null, referenceRoastId: null, coffee: "", greenWeightG: 150, follow: true },

@@ -5,7 +5,7 @@ import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
 import type { RorPoint } from "../ipc/bindings/RorPoint";
 import type { Sample } from "../ipc/bindings/Sample";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
-import { clock, fromUnit, temp } from "../lib/format";
+import { clock, elapsed, fromUnit, temp } from "../lib/format";
 
 /** A pause longer than this between readings is drawn as a gap. */
 export const GAP_S = 5;
@@ -60,6 +60,17 @@ export interface ProfileOverlay {
   showFc: boolean;
 }
 
+/** First crack to now (or the drop), shaded behind the curves. */
+export interface Development {
+  from: number;
+  to: number;
+  /** `1:12 · 13.0%`, as Rust worked it out. */
+  text: string;
+}
+
+/** The shaded area is labelled only when it is wide enough to hold it. */
+const LABEL_MIN_WIDTH = 70;
+
 interface Props {
   samples: Sample[];
   events?: Event[];
@@ -71,6 +82,7 @@ interface Props {
   markers?: Marker[];
   /** The profile being followed, or shown for reference, under the live curves. */
   profile?: ProfileOverlay;
+  development?: Development;
   unit: TempUnit;
   label: string;
   palette?: typeof CSS_PALETTE;
@@ -113,7 +125,7 @@ function ProfileUnder({ profile, X, Y, YR, path, unit, c, ror }: {
 }
 
 export const RoastChart = memo(function RoastChart(props: Props) {
-  const { samples, events = [], reference, ror = [], live, markers = [], profile, unit, label, svgRef } = props;
+  const { samples, events = [], reference, ror = [], live, markers = [], profile, development, unit, label, svgRef } = props;
   const c = props.palette ?? CSS_PALETTE;
   const show = { bt: true, et: true, ror: true, ref: true, ...props.show };
 
@@ -157,6 +169,17 @@ export const RoastChart = memo(function RoastChart(props: Props) {
         ))}
       </g>
 
+      {development && (
+        <g data-development>
+          <rect x={X(development.from)} y={Y(TEMP_MAX)} width={Math.max(0, X(development.to) - X(development.from))} height={Y(TEMP_MIN) - Y(TEMP_MAX)} fill="var(--p3)" opacity={0.09} />
+          <line x1={X(development.from)} x2={X(development.from)} y1={Y(TEMP_MAX)} y2={Y(TEMP_MIN)} stroke="var(--p3)" strokeWidth={1.5} opacity={0.7} />
+          {X(development.to) - X(development.from) > LABEL_MIN_WIDTH && (
+            <text x={(X(development.from) + X(development.to)) / 2} y={Y(TEMP_MIN) - 10} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--p3)" {...font}>
+              {development.text}
+            </text>
+          )}
+        </g>
+      )}
       {show.ref && profile && <ProfileUnder profile={profile} X={X} Y={Y} YR={YR} path={path} unit={unit} c={c} ror={show.ror} />}
       {show.ref && reference && (
         <path d={path(reference, (p) => p.bt, Y)} fill="none" stroke={c.ref} strokeWidth={1.5} strokeDasharray="4 5" />
@@ -171,6 +194,16 @@ export const RoastChart = memo(function RoastChart(props: Props) {
         const text = e.estimated ? "FC (est.)" : profile && e.auto ? `${LABELS[e.type]} · auto` : LABELS[e.type];
         const bt = e.bt ?? nearestBt(e.t);
         if (!text || bt === undefined) return null;
+        if (development && e.type === "fc_start") {
+          return (
+            <g key={e.type} data-event={e.type}>
+              <circle cx={X(e.t)} cy={Y(bt)} r={4} fill={c.dot} stroke="var(--p3)" strokeWidth={2} />
+              <text x={X(e.t) - 10} y={Y(bt) - 10} textAnchor="end" fontSize={11} fontWeight={600} fill="var(--p3)" {...font}>
+                {`First crack${e.estimated ? " (est.)" : ""} ${elapsed(e.t)} · ${temp(bt, unit, 0)}`}
+              </text>
+            </g>
+          );
+        }
         return (
           <g key={e.type} data-event={e.type}>
             <circle cx={X(e.t)} cy={Y(bt)} r={4} fill={c.dot} stroke={c.bt} strokeWidth={2} />

@@ -6,9 +6,10 @@ import type { Library } from "../ipc/bindings/Library";
 import type { Profile } from "../ipc/bindings/Profile";
 import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
 import type { Sample } from "../ipc/bindings/Sample";
+import { DevelopmentBlock, PhaseStrip } from "../components/PhaseViews";
 import { RoastChart } from "../components/RoastChart";
 import { Confirm } from "../components/ui";
-import { batchNumber, clock, roastStage, temp, timeOfDay, rateToUnit } from "../lib/format";
+import { batchNumber, clock, elapsed, phaseText, PHASE_COLORS, PHASE_NAMES, temp, timeOfDay, rateToUnit } from "../lib/format";
 import { useViewActive } from "../lib/view";
 import { send, useStore } from "../store";
 import { AutomationsPopover, PreheatPopover, ProfilePopover } from "./roast/Popovers";
@@ -89,8 +90,8 @@ function status(state: AppState, library: Library): [string, string] {
   if (waitingForCharge(s)) return ["Waiting for charge", "var(--warm)"];
   if (s.follow) {
     return s.follow.mode === "following"
-      ? [`Following ${s.follow.name} · ${roastStage(s.events)}`, "var(--prof)"]
-      : [`Manual · profile shown for reference · ${roastStage(s.events)}`, "var(--mu)"];
+      ? [`Following ${s.follow.name} · ${PHASE_NAMES[s.phases.current]}`, "var(--prof)"]
+      : [`Manual · profile shown for reference · ${PHASE_NAMES[s.phases.current]}`, "var(--mu)"];
   }
   switch (s.phase) {
     case "idle":
@@ -103,11 +104,9 @@ function status(state: AppState, library: Library): [string, string] {
       return [`Heating to ${temp(s.preheat?.target ?? library.settings.preheat.target, unit, 0)}${eta ? ` · ${eta}` : ""}`, "var(--warm)"];
     }
     case "roasting":
-      return [roastStage(s.events), "var(--mu)"];
-    case "cooling": {
-      const drop = s.events.find((e) => e.type === "drop");
-      return [`Dropped at ${clock(drop?.t ?? s.t)} · cooling ${clock(s.coolingS)}`, "var(--et)"];
-    }
+      return [`Roasting · ${PHASE_NAMES[s.phases.current]}`, PHASE_COLORS[s.phases.current]];
+    case "cooling":
+      return [`Dropped · ${elapsed(s.phases.total)} · cooling ${clock(s.coolingS)}`, "var(--et)"];
   }
 }
 
@@ -145,8 +144,11 @@ export function Roast() {
   const lost = !s.connected && !before;
 
   const ph = s.phases;
-  const spread = (v: number | null) => (v == null ? "—" : clock(v));
-  const rest = Math.max(30, 600 - ph.total);
+  const firstCrack = s.events.find((e) => e.type === "fc_start");
+  // From first crack to now, or to the drop.
+  const development = !before && ph.development != null && firstCrack
+    ? { from: firstCrack.t, to: ph.total, text: phaseText(ph.development, ph.developmentShare, 1) }
+    : undefined;
   const quick = library.settings.quickButtons;
   const recent = library.roasts.slice(0, 3);
 
@@ -157,8 +159,9 @@ export function Roast() {
       <section className="hero">
         <div>
           <div className="status-line" style={{ color: statusColor }}><span className="dot" style={{ background: statusColor }} />{statusText}</div>
-          <h1 className="h-display">{s.phase === "roasting" ? clock(s.t) : waitingForCharge(s) ? "Ready" : s.cooldown ? "Cooling" : TITLES[s.phase]}</h1>
+          <h1 className="h-display">{s.phase === "roasting" ? elapsed(s.t) : waitingForCharge(s) ? "Ready" : s.cooldown ? "Cooling" : TITLES[s.phase]}</h1>
         </div>
+        {!before && <DevelopmentBlock phases={ph} />}
         <div className="metrics">
           <div><div className="mlabel"><span className="dot" style={{ background: "var(--bt)" }} />Bean</div><div className="metric">{temp(s.bt, unit)}</div></div>
           <div><div className="mlabel"><span className="dot" style={{ background: "var(--et)" }} />Air</div><div className="metric">{temp(s.et, unit)}</div></div>
@@ -194,19 +197,11 @@ export function Roast() {
       <div className="roast-body">
         <div className="stack" style={{ gap: 10, minWidth: 0 }}>
           <section className="card chart-card" aria-label="Roast graph">
-            <div className="wrap-row" style={{ gap: "8px 20px" }}>
-              {!before && (
-                <div className="phase-text">
-                  <span><span className="muted">Drying</span> <b>{spread(ph.drying)}</b></span>
-                  <span><span className="muted">Maillard</span> <b>{spread(ph.maillard)}</b></span>
-                  <span>
-                    <span className="muted">Development</span> <b>{spread(ph.development)}</b>
-                    {ph.dtr != null && <span className="muted"> DTR {Math.round(ph.dtr * 100)}%</span>}
-                  </span>
-                </div>
-              )}
-              <span className="grow" />
-              <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
+            <div className="row" style={{ gap: 18, alignItems: "flex-start" }}>
+              <div style={{ flex: 1, minWidth: 0, visibility: before ? "hidden" : undefined }} aria-hidden={before}>
+                <PhaseStrip phases={ph} />
+              </div>
+              <div className="row" style={{ gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {SERIES.map(([key, name, color]) => (
                   <button type="button" key={key} className="chip" aria-pressed={show[key]} onClick={() => setShow((v) => ({ ...v, [key]: !v[key] }))}>
                     <span style={{ width: 10, height: 3, borderRadius: 2, background: key === "ref" && profile ? "var(--prof)" : color }} />
@@ -214,12 +209,6 @@ export function Roast() {
                   </button>
                 ))}
               </div>
-            </div>
-            <div className="phasebar" aria-hidden="true" style={{ visibility: before ? "hidden" : undefined }}>
-              {([["drying", "--p1"], ["maillard", "--p2"], ["development", "--p3"]] as const).map(([key, color]) =>
-                ph[key] ? <span key={key} style={{ flex: `${ph[key]} 1 0`, background: `var(${color})` }} /> : null,
-              )}
-              <span style={{ flex: `${rest} 1 0`, background: "var(--s2)" }} />
             </div>
             <RoastChart
               label="Roast curves"
@@ -229,6 +218,7 @@ export function Roast() {
               ror={before ? [] : state.ror}
               reference={reference}
               profile={overlay}
+              development={development}
               live={s.phase === "roasting"}
               show={show}
             />

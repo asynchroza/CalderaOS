@@ -9,7 +9,7 @@ import semibold from "@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf
 import { RoastChart, type CSS_PALETTE } from "../components/RoastChart";
 import type { Library } from "../ipc/bindings/Library";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
-import { EVENTS, batchNumber, clock, longDate, loss, percent, temp, timeOfDay } from "./format";
+import { EVENTS, batchNumber, clock, elapsed, longDate, loss, percent, phaseText, temp, timeOfDay } from "./format";
 
 const PAPER: typeof CSS_PALETTE = {
   grid: "#EFEFF2",
@@ -78,13 +78,13 @@ export async function roastPdf({ roast, ror, phases }: RoastDetail, library: Lib
 
   const drop = roast.events.find((e) => e.type === "drop");
   const stats = [
-    ["Total time", clock(phases.total)],
+    ["Total time", elapsed(phases.total)],
     ["Drop bean temp", temp(drop?.bt, unit)],
     ["Green → roasted", `${roast.greenWeightG} g → ${roast.roastedWeightG ? `${roast.roastedWeightG} g` : "—"}`],
     ["Weight loss", loss(roast.greenWeightG, roast.roastedWeightG)],
-    ["Drying", phases.drying == null ? "—" : clock(phases.drying)],
-    ["Maillard", phases.maillard == null ? "—" : clock(phases.maillard)],
-    ["Development", phases.development == null ? "—" : clock(phases.development)],
+    ["Drying", phaseText(phases.drying, phases.dryingShare)],
+    ["Maillard", phaseText(phases.maillard, phases.maillardShare)],
+    ["Development", phaseText(phases.development, phases.developmentShare, 1)],
     ["DTR", percent(phases.dtr)],
   ];
   stats.forEach(([name, value], i) => {
