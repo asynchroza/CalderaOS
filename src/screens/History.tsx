@@ -6,8 +6,9 @@ import { save } from "@tauri-apps/plugin-dialog";
 import * as api from "../ipc/api";
 import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
-import { EVERYTHING, RoastSheet, type SheetShow } from "../components/RoastSheet";
-import { EVENTS, batchNumber, clock, elapsed, longDate, loss, percent, phaseText, shortDate, temp, timeOfDay } from "../lib/format";
+import { RoastPreview } from "../components/RoastPreview";
+import { EVERYTHING, type SheetShow } from "../components/RoastSheet";
+import { EVENTS, batchNumber, clock, longDate, loss, percent, phaseText, shortDate, temp, timeOfDay } from "../lib/format";
 import { ordinal } from "../lib/thermal";
 import { useViewActive } from "../lib/view";
 import { attempt, send, useStore } from "../store";
@@ -37,7 +38,12 @@ export function History() {
   };
 
   const unit = library.settings.unit;
-  const profileOf = (id: string | null) => library.profiles.find((p) => p.id === id)?.name ?? "No profile";
+  // A roast made with Roast again points at the roast it repeated, which is no longer a profile once the roast is saved.
+  const profileName = (id: string | null) => {
+    const repeated = library.roasts.find((r) => r.id === id);
+    return library.profiles.find((p) => p.id === id)?.name ?? (repeated ? `Repeat of ${batchNumber(repeated.batch)}` : undefined);
+  };
+  const profileOf = (id: string | null) => profileName(id) ?? "No profile";
   const needle = query.trim().toLowerCase();
   const rows = library.roasts.filter((r) => !needle || [r.coffee, profileOf(r.profileId), r.notes].some((s) => s.toLowerCase().includes(needle)));
   const id = selected ?? library.roasts[0]?.id;
@@ -140,19 +146,24 @@ export function History() {
               <div className="xs muted">{batchNumber(roast.batch)} · {longDate(roast.startedAt)} · {timeOfDay(roast.startedAt)} · {roast.machine.name}</div>
               <h2 className="h2" style={{ marginTop: 2 }}>{roast.coffee || "Unnamed"}</h2>
             </div>
-            <button ref={thumb} type="button" className="on-s2 detail-chart" aria-label="Open the roast graph" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-              <RoastSheet phases={detail.phases} samples={roast.samples} events={roast.events} ror={detail.ror} unit={unit} show={EVERYTHING} aria-hidden="true" />
-            </button>
+            <RoastPreview ref={thumb} detail={detail} unit={unit} onOpen={() => setOpen(true)} />
             <div className="stats">
-              {[
-                ["Total time", elapsed(phase.total)],
+              {([
+                ["Total time", clock(phase.total)],
                 ["Drop bean temp", temp(drop?.bt, unit)],
                 ["Weight loss", loss(roast.greenWeightG, roast.roastedWeightG)],
-                ["Drying", phaseText(phase.drying, phase.dryingShare)],
-                ["Maillard", phaseText(phase.maillard, phase.maillardShare)],
-                ["Development", phaseText(phase.development, phase.developmentShare, 1)],
-              ].map(([name, value]) => (
-                <div className="stat" key={name}><span className="xs muted">{name}</span><b>{value}</b></div>
+                // The squares match the bands in the preview.
+                ["Drying", phaseText(phase.drying, phase.dryingShare), "--p1"],
+                ["Maillard", phaseText(phase.maillard, phase.maillardShare), "--p2"],
+                ["Development", phaseText(phase.development, phase.developmentShare, 1), "--p3"],
+              ] as [string, string, string?][]).map(([name, value, color]) => (
+                <div className="stat" key={name}>
+                  <span className="xs muted stat-key">
+                    {color && <span className="swatch" style={{ background: `var(${color})` }} aria-hidden="true" />}
+                    {name}
+                  </span>
+                  <b>{value}</b>
+                </div>
               ))}
             </div>
             <div>
@@ -218,7 +229,7 @@ export function History() {
         <GraphDialog
           key={roast.id}
           detail={detail}
-          profile={library.profiles.find((p) => p.id === roast.profileId)?.name}
+          profile={profileName(roast.profileId)}
           unit={unit}
           show={show}
           onShow={setShow}

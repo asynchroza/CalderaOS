@@ -83,13 +83,7 @@ impl App {
                 Vec::new()
             }
             Intent::RoastAgain { id } => {
-                if let Some(roast) = self.roasts.iter().find(|r| r.id == id) {
-                    let mut setup = self.session.setup().clone();
-                    setup.coffee = roast.coffee.clone();
-                    setup.profile_id = roast.profile_id.clone();
-                    setup.follow = true;
-                    self.apply_setup(setup);
-                }
+                self.roast_again(&id)?;
                 Vec::new()
             }
             Intent::Connect { machine } => {
@@ -183,6 +177,7 @@ impl App {
         profile.name = profile.name.trim().to_string();
         profile.format = PROFILE_FORMAT.into();
         profile.version = PROFILE_VERSION;
+        profile.temporary = false;
         profile.validate()?;
         let now = chrono::Local::now();
         if profile.id.is_empty() {
@@ -210,15 +205,39 @@ impl App {
     /// they were set then.
     pub fn profile_from_roast(&self, roast_id: &str) -> Result<Profile, String> {
         let roast = self.store.roast(roast_id).ok_or("That roast no longer exists")?;
-        let curve = profile::curve_from_roast(&roast)?;
+        Self::profile_of_roast(&roast)
+    }
+
+    fn profile_of_roast(roast: &Roast) -> Result<Profile, String> {
+        let curve = profile::curve_from_roast(roast)?;
         let end = curve.points.last().map_or(0.0, |p| p.t);
         let name = if roast.coffee.trim().is_empty() { "New profile".into() } else { roast.coffee.clone() };
         let mut out = Profile::reference_only(String::new(), name, roast.id.clone(), String::new());
         out.machine_id = Some(roast.machine.id.clone());
         out.created_from = Some(Origin { kind: "roast".into(), id: Some(roast.id.clone()) });
-        out.plan = Some(profile::plan_from_roast(&roast, end));
+        out.plan = Some(profile::plan_from_roast(roast, end));
         out.curve = Some(curve);
         Ok(out)
+    }
+
+    /// Sets up a roast like a past one: the coffee and weight, and a plan made from that roast's
+    /// own curve and controls rather than from the profile it started with. The plan lives only
+    /// for the roast; the roast file records the one it repeated.
+    fn roast_again(&mut self, id: &str) -> Result<(), String> {
+        let roast = self.store.roast(id).ok_or("That roast no longer exists")?;
+        let mut plan = Self::profile_of_roast(&roast)?;
+        plan.id = roast.id.clone();
+        plan.name = format!("Repeat of #{:03}", roast.batch);
+        plan.temporary = true;
+        let mut setup = self.session.setup().clone();
+        setup.coffee = roast.coffee.clone();
+        setup.green_weight_g = roast.green_weight_g;
+        setup.profile_id = Some(plan.id.clone());
+        setup.follow = true;
+        self.roast_plan = Some(plan);
+        self.apply_setup(setup);
+        self.emit_library();
+        Ok(())
     }
 
     pub fn roast_detail(&self, id: &str) -> Result<RoastDetail, String> {

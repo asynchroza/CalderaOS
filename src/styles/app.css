@@ -147,7 +147,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
   .split-page > .cols > .mid { padding: 4px; margin: -4px; }
   .split-page > .cols > .hist-detail { flex: 0 0 clamp(420px, 40vw, 540px); }
   /* The graph gives up height first; below this the column scrolls. */
-  .split-page > .cols > .hist-detail > .detail-chart { flex-shrink: 1; min-height: 130px; }
+  .split-page > .cols > .hist-detail > .roast-preview { flex-shrink: 1; min-height: 130px; }
 }
 
 /* History */
@@ -156,10 +156,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .search { width: 260px; max-width: 100%; padding: 2px 0; }
 .search .input { height: 40px; border-radius: 999px; }
 .hist-detail { flex: 1 1 400px; max-width: 540px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-/* Kept short, so a roast's details fit the window without scrolling. */
-.detail-chart { display: flex; flex-direction: column; width: 100%; padding: 0; border-radius: 14px; position: relative; cursor: zoom-in; }
-.detail-chart svg { width: 100%; height: auto; min-height: 0; display: block; }
-.detail-chart:hover::after, .detail-chart:focus-visible::after { content: "Open graph"; position: absolute; right: 10px; bottom: 10px; padding: 5px 10px; border-radius: 999px; background: var(--cta); color: var(--oncta); font-size: 12px; font-weight: 600; }
+/* The preview is one button. Kept short, so a roast's details fit the window without scrolling. */
+.roast-preview { display: flex; flex-direction: column; justify-content: center; width: 100%; padding: 10px 10px 6px; border-radius: 16px; background: var(--s2); cursor: pointer; transition: box-shadow 0.12s; }
+.roast-preview:hover { box-shadow: inset 0 0 0 1.5px var(--mu); }
+.roast-preview:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
+.roast-preview svg { width: 100%; height: auto; min-height: 0; display: block; }
+.stat-key { display: flex; align-items: center; gap: 5px; }
+.swatch { width: 7px; height: 7px; border-radius: 2px; flex: none; }
 .hist-detail .stat { padding: 7px 12px; }
 .hist-detail textarea.input { min-height: 52px; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 6px; }

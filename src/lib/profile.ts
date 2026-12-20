@@ -52,6 +52,7 @@ export function newProfile(machineId: string | null): Profile {
     },
     follow: { toleranceC: 3, maxHeat: 100 },
     charge: { autoDetect: { enabled: true, dropC: 10, withinS: 5 } },
+    temporary: false,
   };
 }
 

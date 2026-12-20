@@ -31,7 +31,7 @@ const at = (t: number) => ({ clientX: 40 + (t * 945) / 600, clientY: 100 });
 async function openGraph() {
   arrange(appState(), { ...library, roasts: [summary] }, { roast_detail: { roast, ror, phases } });
   render(<MemoryRouter><History /></MemoryRouter>);
-  const thumb = await screen.findByRole("button", { name: "Open the roast graph" });
+  const thumb = await screen.findByRole("button", { name: /^Roast graph: charge/ });
   fireEvent.click(thumb);
   const dialog = screen.getByRole("dialog");
   const graph = dialog.querySelector<SVGSVGElement>(".gd-plot svg")!;

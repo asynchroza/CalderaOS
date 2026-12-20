@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type { Phases } from "../ipc/bindings/Phases";
-import { elapsed, phaseText, sharePct } from "../lib/format";
+import { phaseText, sharePct, clock } from "../lib/format";;
 import { Roast } from "../screens/Roast";
 import { appState, arrange, noPhases } from "./fixtures";
 
@@ -127,9 +127,9 @@ describe("development time on the Roast screen", () => {
 
 describe("phase formats (§3)", () => {
   it("floors the seconds", () => {
-    expect(elapsed(72.9)).toBe("1:12");
-    expect(elapsed(599.99)).toBe("9:59");
-    expect(elapsed(-3)).toBe("0:00");
+    expect(clock(72.9)).toBe("1:12");
+    expect(clock(599.99)).toBe("9:59");
+    expect(clock(-3)).toBe("0:00");
   });
 
   it("rounds Drying and Maillard to whole percents and gives Development one decimal", () => {

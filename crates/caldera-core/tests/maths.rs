@@ -149,3 +149,10 @@ fn a_first_crack_the_profile_marked_starts_development_too() {
     let estimate = Event { auto: true, estimated: true, ..mark(EventType::FcStart, 480.0) };
     assert_eq!(phases(&[estimate], 552.0).development, Some(72.0));
 }
+
+#[test]
+fn fmt_time_drops_the_fraction_like_the_roast_timer() {
+    assert_eq!(fmt_time(493.6), "8:13");
+    assert_eq!(fmt_time(59.99), "0:59");
+    assert_eq!(fmt_time(-2.0), "0:00");
+}

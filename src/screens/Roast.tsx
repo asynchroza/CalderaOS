@@ -9,7 +9,7 @@ import type { Sample } from "../ipc/bindings/Sample";
 import { DevelopmentBlock, PhaseStrip } from "../components/PhaseViews";
 import { RoastChart } from "../components/RoastChart";
 import { Confirm } from "../components/ui";
-import { batchNumber, clock, elapsed, phaseText, PHASE_COLORS, PHASE_NAMES, temp, timeOfDay, rateToUnit } from "../lib/format";
+import { batchNumber, clock, phaseText, PHASE_COLORS, PHASE_NAMES, temp, timeOfDay, rateToUnit } from "../lib/format";;
 import { useViewActive } from "../lib/view";
 import { send, useStore } from "../store";
 import { AutomationsPopover, PreheatPopover, ProfilePopover } from "./roast/Popovers";
@@ -106,7 +106,7 @@ function status(state: AppState, library: Library): [string, string] {
     case "roasting":
       return [`Roasting · ${PHASE_NAMES[s.phases.current]}`, PHASE_COLORS[s.phases.current]];
     case "cooling":
-      return [`Dropped · ${elapsed(s.phases.total)} · cooling ${clock(s.coolingS)}`, "var(--et)"];
+      return [`Dropped · ${clock(s.phases.total)} · cooling ${clock(s.coolingS)}`, "var(--et)"];
   }
 }
 
@@ -159,7 +159,7 @@ export function Roast() {
       <section className="hero">
         <div>
           <div className="status-line" style={{ color: statusColor }}><span className="dot" style={{ background: statusColor }} />{statusText}</div>
-          <h1 className="h-display">{s.phase === "roasting" ? elapsed(s.t) : waitingForCharge(s) ? "Ready" : s.cooldown ? "Cooling" : TITLES[s.phase]}</h1>
+          <h1 className="h-display">{s.phase === "roasting" ? clock(s.t) : waitingForCharge(s) ? "Ready" : s.cooldown ? "Cooling" : TITLES[s.phase]}</h1>
         </div>
         {!before && <DevelopmentBlock phases={ph} />}
         <div className="metrics">

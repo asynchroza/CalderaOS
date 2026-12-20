@@ -157,6 +157,6 @@ pub fn weight_loss(green_g: f64, roasted_g: f64) -> Option<f64> {
 
 /// `m:ss`
 pub fn fmt_time(sec: f64) -> String {
-    let s = sec.round().max(0.0) as u64;
+    let s = sec.floor().max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)
 }

@@ -13,13 +13,8 @@ export const rateFromUnit = (v: number, unit: TempUnit) => (unit === "F" ? (v * 
 export const temp = (c: number | null | undefined, unit: TempUnit, digits = 1) =>
   c == null ? "—" : `${toUnit(c, unit).toFixed(digits)}°`;
 
+/** `m:ss`, the one formatter for every time: whole seconds, rounded down, like the roast timer. */
 export function clock(seconds: number) {
-  const s = Math.max(0, Math.round(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-/** `m:ss` for the roast timer and the phases: whole seconds, rounded down, so they always agree. */
-export function elapsed(seconds: number) {
   const s = Math.max(0, Math.floor(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
@@ -33,7 +28,7 @@ export const sharePct = (share: number | null | undefined, decimals = 0) => (sha
 
 /** `1:12 · 13.0%`, or a dash for a phase that has not started. */
 export const phaseText = (seconds: number | null | undefined, share: number | null | undefined, decimals = 0) =>
-  seconds == null ? "—" : `${elapsed(seconds)} · ${sharePct(share, decimals)}`;
+  seconds == null ? "—" : `${clock(seconds)} · ${sharePct(share, decimals)}`;
 
 export const CHANNELS: Record<Channel, string> = { heat: "Heat", air: "Air", drum: "Drum", target: "Target", cooling: "Cooling tray fan" };
 

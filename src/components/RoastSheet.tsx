@@ -9,6 +9,7 @@ import type { Sample } from "../ipc/bindings/Sample";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { clock, fromUnit } from "../lib/format";
 import { axisEnd, nearest, type Cursor } from "../lib/graph";
+import { phaseSpans } from "../lib/phases";
 import { GAP_S, ROR_MAX, TEMP_MAX, TEMP_MIN, linePath, rorTicks, tempTicks } from "./RoastChart";
 
 export const SHEET_WIDTH = 1000;
@@ -69,18 +70,17 @@ const Curves = memo(function Curves({ phases, samples, events, ror, unit, show, 
   const end = endOf(samples, events);
   const tMax = axisEnd(end);
   const X = (t: number) => timeToX(t, tMax);
-  // Where each phase starts, from the times Rust worked out.
-  const fcFrom = phases.development == null ? undefined : phases.total - phases.development;
+  const spans = phaseSpans(phases);
   const bars = [
-    { from: 0, to: Math.min(phases.drying ?? 0, fcFrom ?? Infinity), color: "var(--p1)" },
-    { from: phases.drying ?? 0, to: (phases.drying ?? 0) + (phases.maillard ?? 0), color: "var(--p2)", started: phases.maillard != null },
-    { from: fcFrom ?? 0, to: phases.total, color: "var(--p3)", started: fcFrom !== undefined },
+    { span: spans.drying, color: "var(--p1)" },
+    { span: spans.maillard, color: "var(--p2)" },
+    { span: spans.development, color: "var(--p3)" },
   ];
 
   return (
     <>
-      {bars.map((p) => p.started !== false && p.to - p.from > 0 && (
-        <rect key={p.color} x={X(p.from) + (p.from ? 2 : 0)} y={20} width={Math.max(0, X(p.to) - X(p.from) - 4)} height={6} rx={3} fill={p.color} />
+      {bars.map(({ span, color }) => span && (
+        <rect key={color} x={X(span.from) + (span.from ? 2 : 0)} y={20} width={Math.max(0, X(span.to) - X(span.from) - 4)} height={6} rx={3} fill={color} />
       ))}
       <g stroke="var(--grid)">
         {tempTicks(unit).map((v) => <line key={v} x1={LEFT} x2={LEFT + PLOT_WIDTH} y1={Y(fromUnit(v, unit))} y2={Y(fromUnit(v, unit))} />)}

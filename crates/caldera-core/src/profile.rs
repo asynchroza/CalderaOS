@@ -214,6 +214,9 @@ pub struct Profile {
     pub follow: FollowSettings,
     #[serde(default)]
     pub charge: ChargeSettings,
+    /// Made for one roast (Roast again) and never written to disk.
+    #[serde(default)]
+    pub temporary: bool,
 }
 
 impl Profile {
@@ -232,6 +235,7 @@ impl Profile {
             plan: None,
             follow: FollowSettings::default(),
             charge: ChargeSettings::default(),
+            temporary: false,
         }
     }
 
