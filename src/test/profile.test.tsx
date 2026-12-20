@@ -102,14 +102,21 @@ describe("Profile editor", () => {
     await waitFor(() => expect(useStore.getState().editing).toBeNull());
   });
 
+  it("starts a new profile with heat that only comes down, and nothing on Auto", () => {
+    const heat = newProfile(null).plan!.heat.map((s) => s.value as number);
+    expect(heat).toEqual([...heat].sort((a, b) => b - a));
+    expect(heat.every((v) => typeof v === "number")).toBe(true);
+  });
+
   it("switches Heat to Auto and back, and keeps one step in every plan", async () => {
     await open();
     const heat = within(screen.getByRole("region", { name: "Heat plan" }));
+    fireEvent.click(heat.getByRole("button", { name: "90%" }));
     fireEvent.click(heat.getByRole("button", { name: "Auto" }));
     for (const n of [4, 3, 2]) click(`Remove Heat step ${n}`);
     expect((screen.getByRole("button", { name: "Remove Heat step 1" }) as HTMLButtonElement).disabled).toBe(true);
     click("Save profile");
-    expect(saved().plan!.heat).toEqual([{ at: { type: "time", t: 0 }, value: 100, transition: "hold" }]);
+    expect(saved().plan!.heat).toEqual([{ at: { type: "time", t: 0 }, value: 60, transition: "hold" }]);
   });
 
   it("keeps the plans when a template replaces the curve", async () => {

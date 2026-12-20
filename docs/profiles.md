@@ -16,6 +16,11 @@ This guide is also in the app, under **Help**, where you can search it.
 - **From scratch:** Automations → **+ New profile**. Start from Blank, Light filter, Omni or
   Espresso, then drag the curve points and edit the plans.
 
+A new profile starts with Heat coming down through the roast: 90 % at Charge, 75 % at Dry end,
+55 % at First crack and 40 % at Drop, ramping between them. **These are a starting guess:**
+adjust them to your roaster and batch size. Nothing is on **Auto** unless you choose it, and
+without it Heat follows the plan even if the beans drift from the curve.
+
 **Roast with it:** on the Roast screen pick the profile, press **Preheat**, and add the beans when
 it is ready. **Charge now** does the same by hand. **Roast without following** shows the curve and
 leaves the controls to you.
@@ -45,8 +50,8 @@ time: if the stage is early the value jumps, and if it is late the ramp holds it
 
 ## Decisions
 
-Those marked **spec** came from the design. Those marked **build** were made while implementing
-it, and are the ones to revisit first if something feels wrong.
+Those marked **spec** came from the design and **yours** from trying it. Those marked **build**
+were made while implementing it, and are the ones to revisit first if something feels wrong.
 
 ### Where the logic lives
 
@@ -109,6 +114,7 @@ against the simulator, which does not respond to Heat.
 | Controls are rounded to 5 %. Small wobbles are ignored, and a run of small changes becomes one RAMP | A raw copy produced dozens of tiny steps | build |
 | The curve takes your marked stages, plus up to four points where it bends most | Keeps it editable | build |
 | **Copy a past roast** inside the editor replaces the curve only | The plans you already wrote are kept | spec |
+| New profiles and templates lower Heat by stage, with no Auto | It behaves like a normal roast. Auto is there to support, not to be the default while untuned | yours |
 
 The trade-off: a replayed plan does not correct for a batch that runs hotter or colder. Change a
 heat value to **Auto** for that, once Auto is tuned.
@@ -132,14 +138,14 @@ rules still run, as after any **Take over**.
 
 Stay beside it, and quit HiBean first.
 
-1. Leave the roaster empty. Use a copy of a profile with no Auto steps and modest heat values.
+1. Leave the roaster empty. Use a copy of a profile with no Auto steps and lower the heat values.
 2. Preheat, then press **Charge now**. Check that each step reaches the machine at its time.
 3. Try pausing one control, **Take over**, **Follow profile again** and **Cool down**.
 4. Switch Bluetooth off during the roast, then on. The profile should stay stopped until you
    press **Follow profile again**.
 5. Open the lid while preheating. No roast should start, or it should cancel within 20 s.
 
-Only then try beans, and tune Auto heat from the saved roasts.
+Only then try beans. If you want Auto, tune it from those saved roasts first.
 
 ## Where the code is
 

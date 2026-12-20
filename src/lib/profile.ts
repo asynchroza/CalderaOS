@@ -44,7 +44,9 @@ export function newProfile(machineId: string | null): Profile {
     createdFrom: { type: "template", id: "light" },
     curve: { interpolation: "monotone-cubic", points: TEMPLATES.light.points.map((p) => ({ ...p })) },
     plan: {
-      heat: [time(0, 100), time(65, 70, "ramp"), time(75, 90), time(120, "auto")],
+      // Heat comes down through the roast, as it would by hand. Waiting on stages rather than times
+      // lets the one plan suit every template. Auto is left for the user to choose.
+      heat: [time(0, 90, "ramp"), stage("dry_end", 75, "ramp"), stage("fc_start", 55, "ramp"), stage("drop", 40)],
       air: [time(0, 30), stage("dry_end", 40, "ramp"), stage("fc_start", 60), time(540, 75)],
       drum: [time(0, 70, "ramp"), stage("dry_end", 55), time(400, 55, "ramp"), stage("fc_start", 45)],
     },
