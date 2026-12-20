@@ -1,7 +1,6 @@
 # CalderaOS
 
 Offline desktop app for coffee roasting. Rust + Tauri backend, React + TypeScript frontend.
-The product spec and prototypes are in `docs/spec/`.
 
 ## Commands
 

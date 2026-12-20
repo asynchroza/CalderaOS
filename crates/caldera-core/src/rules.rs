@@ -1,4 +1,4 @@
-//! Automation rules and the engine that evaluates them (spec §7).
+//! Automation rules and the engine that evaluates them.
 
 use crate::model::{Channel, EventType, Probe};
 use serde::{Deserialize, Serialize};

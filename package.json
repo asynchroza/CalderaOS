@@ -7,8 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "tauri": "tauri",
-    "fixtures": "node scripts/gen-fixtures.mjs"
+    "tauri": "tauri"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",

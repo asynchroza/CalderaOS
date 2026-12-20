@@ -1,4 +1,4 @@
-//! The roast state machine (spec §4). Pure: every method takes the current time in seconds
+//! The roast state machine. Pure: every method takes the current time in seconds
 //! from any monotonic clock and returns the side effects the caller must carry out.
 
 use crate::maths::{phases, Phases, TP_RISE_C};

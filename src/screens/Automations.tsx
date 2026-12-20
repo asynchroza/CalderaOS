@@ -1,5 +1,4 @@
-// Rule sets, the rules in one of them, and where each would fire on a past roast
-// (docs/spec/03-automations.html).
+// Rule sets, the rules in one of them, and where each would fire on a past roast.
 import { useEffect, useState } from "react";
 import * as api from "../ipc/api";
 import type { PreviewResult } from "../ipc/bindings/PreviewResult";

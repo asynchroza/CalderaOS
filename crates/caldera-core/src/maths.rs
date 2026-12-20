@@ -1,4 +1,4 @@
-//! Roast maths (spec §5). Behaviour matches `docs/spec/assets/chart.js`.
+//! Roast maths.
 
 use crate::model::{Event, EventType, Sample};
 use serde::{Deserialize, Serialize};

@@ -1,4 +1,4 @@
-// Past roasts, one roast in detail, and its exports (docs/spec/04-history.html).
+// Past roasts, one roast in detail, and its exports.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { save } from "@tauri-apps/plugin-dialog";

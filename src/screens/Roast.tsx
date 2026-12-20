@@ -1,4 +1,4 @@
-// The home screen: idle → preheating → roasting → cooling (docs/spec/02-roast.html).
+// The home screen: idle → preheating → roasting → cooling.
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../ipc/api";
 import type { AppState } from "../ipc/bindings/AppState";
@@ -19,7 +19,7 @@ const SERIES = [
   ["ref", "Reference", "var(--mu)"],
 ] as const;
 
-/** Space, D and Ctrl/⌘+Z (spec §4), on the Roast tab only. */
+/** Space, D and Ctrl/⌘+Z on the Roast tab only. */
 function useShortcuts(active: boolean) {
   useEffect(() => {
     if (!active) return;

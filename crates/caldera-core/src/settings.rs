@@ -1,4 +1,4 @@
-//! User settings (spec §6, screen 05). Stored as `settings.json`.
+//! User settings. Stored as `settings.json`.
 
 use crate::model::{Controls, LinkKind};
 use serde::{Deserialize, Serialize};

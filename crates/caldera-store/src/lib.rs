@@ -1,4 +1,4 @@
-//! The data folder (spec §9): plain JSON and CSV the user can open.
+//! The data folder: plain JSON and CSV the user can open.
 
 pub mod csv;
 

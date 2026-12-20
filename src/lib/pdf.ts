@@ -1,4 +1,4 @@
-// The one-page PDF report (spec §9). Always drawn light on white, whatever the theme.
+// The one-page PDF report. Always drawn light on white, whatever the theme.
 import { jsPDF } from "jspdf";
 import "svg2pdf.js";
 import { createElement, createRef } from "react";

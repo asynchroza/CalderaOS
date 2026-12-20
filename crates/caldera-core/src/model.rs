@@ -184,7 +184,7 @@ pub struct AutomationRun {
 pub const ROAST_FORMAT: &str = "calderaos.roast";
 pub const ROAST_VERSION: u32 = 1;
 
-/// The roast file (spec §9).
+/// The roast file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Roast {

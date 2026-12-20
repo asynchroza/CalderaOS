@@ -1,4 +1,4 @@
-//! Parity with the reference implementation. Regenerate fixtures with `node scripts/gen-fixtures.mjs`.
+//! The maths against recorded results, in `fixtures/mock.json`.
 
 use caldera_core::maths::{compute_ror, detect_tp, fmt_time, phases};
 use caldera_core::model::{Event, Sample};

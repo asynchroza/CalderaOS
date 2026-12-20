@@ -1,4 +1,4 @@
-/* Layout for the screens, following the prototypes in docs/spec. */
+/* Layout for the screens. */
 
 /* Every control is at least 44 × 44 px, including ones drawn smaller. */
 .btn-icon { width: 44px; height: 44px; border: none; }

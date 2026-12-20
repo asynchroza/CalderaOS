@@ -1,5 +1,5 @@
 //! A pretend roaster that speaks whatever a definition describes, for tests and for developing
-//! without the real one. Its curves follow `docs/spec/assets/mock-data.js`.
+//! without the real one.
 
 use crate::conformance::FakeMachine;
 use crate::definition::{Definition, When};

@@ -1,4 +1,4 @@
-// First launch: pick the machine, connect, set defaults (docs/spec/01-onboarding.html).
+// First launch: pick the machine, connect, set defaults.
 import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import * as api from "../ipc/api";

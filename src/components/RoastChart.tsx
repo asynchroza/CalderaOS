@@ -1,4 +1,4 @@
-// Port of the reference chart in docs/spec/assets/chart.js.
+// The roast graph, drawn as SVG.
 import { memo, type Ref } from "react";
 import type { Event } from "../ipc/bindings/Event";
 import type { RorPoint } from "../ipc/bindings/RorPoint";

@@ -6,6 +6,6 @@ import type { Sample } from "./Sample";
 import type { Units } from "./Units";
 
 /**
- * The roast file (spec §9).
+ * The roast file.
  */
 export type Roast = { format: string, version: number, id: string, batch: number, startedAt: string, machine: MachineRef, coffee: string, greenWeightG: number, roastedWeightG: number | null, profileId: string | null, referenceRoastId: string | null, units: Units, events: Array<Event>, automationsRun: Array<AutomationRun>, samples: Array<Sample>, notes: string, };

@@ -1,4 +1,4 @@
-//! Quick-button grammar (spec §8): `<code><number>` pairs, case-insensitive, spaces optional.
+//! Quick-button grammar: `<code><number>` pairs, case-insensitive, spaces optional.
 
 use crate::model::{Channel, ControlSpec};
 use crate::settings::TempUnit;

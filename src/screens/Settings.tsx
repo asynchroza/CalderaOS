@@ -1,4 +1,4 @@
-// docs/spec/05-settings.html. Every change is saved immediately.
+// Settings. Every change is saved immediately.
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";

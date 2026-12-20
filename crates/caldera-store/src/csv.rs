@@ -1,4 +1,4 @@
-//! The log file (spec §9).
+//! The log file.
 
 use caldera_core::maths::compute_ror;
 use caldera_core::model::{EventType, Roast};

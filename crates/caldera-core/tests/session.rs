@@ -1,4 +1,4 @@
-//! Acceptance criteria from spec §4 and §7.
+//! How the roast state machine and the automation rules must behave.
 
 use caldera_core::model::*;
 use caldera_core::rules::*;
