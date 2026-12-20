@@ -43,6 +43,15 @@ describe("Bluetooth search", () => {
     expect(onPick).toHaveBeenCalledWith("1");
   });
 
+  it("says how connecting to the chosen device is going", async () => {
+    const view = render(<BluetoothFinder machine={library.machines[0]} picked="1" onPick={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByRole("button", { name: "Connecting…" })).toHaveProperty("disabled", true);
+    view.rerender(<BluetoothFinder machine={library.machines[0]} picked="1" connected onPick={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Connected" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Connect to Roaster_SRSv6" })).toBeNull();
+  });
+
   it("sends an unpaired device to the system's Bluetooth settings", async () => {
     await show();
     click("Pair Roaster_Two");

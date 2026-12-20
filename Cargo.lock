@@ -366,7 +366,6 @@ version = "0.1.0"
 dependencies = [
  "caldera-bluetooth",
  "caldera-core",
- "caldera-kaleido",
  "caldera-machine",
  "caldera-store",
  "chrono",
@@ -400,22 +399,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "caldera-kaleido"
-version = "0.1.0"
-dependencies = [
- "caldera-bluetooth",
- "caldera-core",
- "caldera-machine",
- "serialport",
-]
-
-[[package]]
 name = "caldera-machine"
 version = "0.1.0"
 dependencies = [
  "caldera-bluetooth",
  "caldera-core",
  "serde",
+ "serde_json",
  "serialport",
  "ts-rs",
 ]

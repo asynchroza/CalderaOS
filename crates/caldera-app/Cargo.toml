@@ -7,7 +7,6 @@ license-file.workspace = true
 [dependencies]
 caldera-core.workspace = true
 caldera-machine.workspace = true
-caldera-kaleido.workspace = true
 caldera-store.workspace = true
 chrono.workspace = true
 serde.workspace = true

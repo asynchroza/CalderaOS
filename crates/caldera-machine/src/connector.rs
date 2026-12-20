@@ -1,3 +1,4 @@
+use crate::fake::FakeRoaster;
 use caldera_core::model::{Channel, ControlSpec, LinkKind};
 use caldera_core::session::Reading;
 use serde::{Deserialize, Serialize};
@@ -72,10 +73,14 @@ pub struct LinkRequest {
     pub port: Option<String>,
 }
 
-/// One supported roaster. Adding a machine means implementing this and registering it.
+/// One supported roaster. Most come from a definition file; anything else implements this.
 pub trait Machine: Send + Sync {
     fn descriptor(&self) -> MachineDescriptor;
     fn connector(&self, link: &LinkRequest) -> Result<Box<dyn Connector>, MachineError>;
+    /// A pretend one, for developing without the real one.
+    fn simulator(&self, _speed: f64) -> Option<FakeRoaster> {
+        None
+    }
 }
 
 #[derive(Default)]
@@ -84,8 +89,13 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn register(&mut self, machine: impl Machine + 'static) {
-        self.machines.push(Box::new(machine));
+    /// False, and nothing added, if the id is already taken.
+    pub fn register(&mut self, machine: impl Machine + 'static) -> bool {
+        let new = self.get(&machine.descriptor().id).is_none();
+        if new {
+            self.machines.push(Box::new(machine));
+        }
+        new
     }
 
     pub fn get(&self, id: &str) -> Option<&dyn Machine> {

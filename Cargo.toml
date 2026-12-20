@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/caldera-core", "crates/caldera-machine", "crates/connectors/kaleido", "crates/caldera-store", "crates/caldera-app", "crates/caldera-bluetooth", "src-tauri"]
+members = ["crates/caldera-core", "crates/caldera-machine", "crates/caldera-store", "crates/caldera-app", "crates/caldera-bluetooth", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,7 +15,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }
 caldera-core = { path = "crates/caldera-core" }
 caldera-machine = { path = "crates/caldera-machine" }
-caldera-kaleido = { path = "crates/connectors/kaleido" }
 serialport = { version = "4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

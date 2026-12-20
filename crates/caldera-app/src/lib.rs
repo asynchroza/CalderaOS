@@ -10,13 +10,14 @@ use caldera_core::model::{LinkKind, MachineRef, Roast};
 use caldera_core::rules::Rule;
 use caldera_core::session::{Effect, Notice, Phase, Session, Setup};
 use caldera_core::settings::{MachineConfig, Settings};
-use caldera_kaleido::fake::FakeKaleido;
-use caldera_kaleido::{KaleidoM2Lite, M2_LITE};
+use caldera_machine::definition::{self, Definition};
+use caldera_machine::fake::FakeRoaster;
 use caldera_machine::{driver, ConnectionState, DriverConfig, DriverEvent, DriverHandle, LinkRequest, Registry};
 use caldera_store::{Profile, RoastSummary, Store};
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -61,7 +62,11 @@ pub struct App {
     active: Option<MachineConfig>,
     started: Instant,
     speed: f64,
-    sim: Option<FakeKaleido>,
+    /// Set while developing against a pretend roaster.
+    sim: Option<FakeRoaster>,
+    simulating: bool,
+    /// Roaster files in the data folder that could not be used.
+    machine_problems: Vec<String>,
     sink: Sink,
     tx: Sender<Msg>,
     meta: Option<RoastMeta>,
@@ -126,15 +131,43 @@ impl Drop for AppHandle {
     }
 }
 
+/// The built-in roasters and any added to the data folder, with what was wrong with the rest.
+fn roasters(store: &Store) -> (Registry, Vec<String>) {
+    let mut registry = Registry::default();
+    let mut problems = Vec::new();
+    for definition in definition::built_in() {
+        registry.register(Arc::new(definition));
+    }
+    for (file, contents) in store.roaster_files() {
+        let added = contents.map_err(|e| e.to_string()).and_then(|json| Definition::parse(&json)).and_then(|d| {
+            let id = d.id.clone();
+            if registry.register(Arc::new(d)) {
+                Ok(())
+            } else {
+                Err(format!("there is already a roaster with the id {id}"))
+            }
+        });
+        if let Err(problem) = added {
+            problems.push(format!("{file}: {problem}"));
+        }
+    }
+    (registry, problems)
+}
+
+/// Used before a roaster has been chosen.
+fn first_id(registry: &Registry) -> String {
+    registry.descriptors().first().map(|d| d.id.clone()).unwrap_or_default()
+}
+
 impl App {
     fn new(config: Config, sink: Sink, tx: Sender<Msg>) -> io::Result<App> {
         let store = Store::open(config.data_dir)?;
         let settings = store.load_settings()?;
         let rules = store.load_rules()?;
         let profiles = store.load_profiles()?;
-        let mut registry = Registry::default();
-        registry.register(KaleidoM2Lite);
-        let specs = registry.get(M2_LITE).map(|m| m.descriptor().controls).unwrap_or_default();
+        let (registry, machine_problems) = roasters(&store);
+        let chosen = settings.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| first_id(&registry));
+        let specs = registry.get(&chosen).map(|m| m.descriptor().controls).unwrap_or_default();
         let mut session = Session::new(specs, settings.clone(), rules.clone());
         let roasts: Vec<RoastSummary> = store.roasts().iter().map(RoastSummary::from).collect();
         if let Some(last) = roasts.first() {
@@ -159,7 +192,9 @@ impl App {
             active: None,
             started: Instant::now(),
             speed,
-            sim: config.simulate.map(|_| FakeKaleido::new(speed)),
+            sim: None,
+            simulating: config.simulate.is_some(),
+            machine_problems,
             sink,
             tx,
             meta: None,
@@ -188,14 +223,38 @@ impl App {
         self.session.on_connection(false);
     }
 
+    /// True if the running driver is already doing what is asked, so that restarting it would
+    /// only drop a link that works or delay one that is being made.
+    fn is_current(&self, machine: &MachineConfig) -> bool {
+        let connected = self.connection == ConnectionState::Connected;
+        self.driver.is_some()
+            && self.connection != ConnectionState::Disconnected
+            && self.active.as_ref().is_some_and(|now| {
+                let same_place = now.port == machine.port
+                    || (connected && (machine.port.is_none() || machine.port == self.endpoint));
+                now.id == machine.id && now.link == machine.link && same_place
+            })
+    }
+
     fn connect(&mut self, machine: MachineConfig) {
+        if self.is_current(&machine) {
+            self.emit_state();
+            return;
+        }
+        // Not waited for here: this thread has to keep answering while the old attempt ends.
+        let previous = self.driver.take().map(DriverHandle::retire);
         self.stop_driver();
+        // The pretend roaster keeps its state across reconnects, as a real one does.
+        let new_machine = self.active.as_ref().is_none_or(|now| now.id != machine.id);
         self.active = Some(machine.clone());
         let Some(found) = self.registry.get(&machine.id) else {
             self.notice(Notice::Error { message: format!("Unknown roaster: {}", machine.id) });
             return;
         };
         self.session.set_specs(found.descriptor().controls);
+        if self.simulating && (new_machine || self.sim.is_none()) {
+            self.sim = found.simulator(self.speed);
+        }
         let connector = match &self.sim {
             Some(fake) => Ok(fake.connector()),
             None => found.connector(&LinkRequest { kind: machine.link, port: machine.port.clone() }),
@@ -206,7 +265,7 @@ impl App {
                 let poll = Duration::from_secs_f64((0.5 / self.speed).max(0.01));
                 let config = DriverConfig { poll, ..DriverConfig::default() };
                 self.connection = ConnectionState::Searching;
-                self.driver = Some(driver::spawn(connector, config, move |event| {
+                self.driver = Some(driver::spawn_after(previous, connector, config, move |event| {
                     let _ = tx.send(Msg::Driver(generation, event));
                 }));
             }
@@ -295,7 +354,7 @@ impl App {
 
     fn machine_ref(&self) -> MachineRef {
         let config = self.active.as_ref().or(self.settings.machine.as_ref());
-        let id = config.map_or(M2_LITE, |m| m.id.as_str()).to_string();
+        let id = config.map_or_else(|| first_id(&self.registry), |m| m.id.clone());
         let name = self.registry.get(&id).map_or_else(|| id.clone(), |m| m.descriptor().name);
         MachineRef { id, name, connection: config.map_or(LinkKind::Usb, |m| m.link) }
     }
@@ -336,7 +395,7 @@ impl App {
                 .unsaved
                 .first()
                 .map(|(_, r)| Recovery { started_at: r.started_at.clone(), coffee: r.coffee.clone() }),
-            simulated: self.sim.is_some(),
+            simulated: self.simulating,
         }
     }
 
@@ -347,6 +406,7 @@ impl App {
             profiles: self.profiles.clone(),
             roasts: self.roasts.clone(),
             machines: self.registry.descriptors(),
+            machine_problems: self.machine_problems.clone(),
             data_dir: self.store.root().display().to_string(),
             data_bytes: self.store.size() as f64,
         }

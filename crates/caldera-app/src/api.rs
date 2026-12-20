@@ -237,8 +237,8 @@ impl App {
     }
 
     pub fn parse_quick(&self, command: &str) -> Vec<quick::Setting> {
-        let id = self.settings.machine.as_ref().map_or(M2_LITE, |m| m.id.as_str());
-        let specs = self.registry.get(id).map(|m| m.descriptor().controls).unwrap_or_default();
+        let id = self.settings.machine.as_ref().map_or_else(|| first_id(&self.registry), |m| m.id.clone());
+        let specs = self.registry.get(&id).map(|m| m.descriptor().controls).unwrap_or_default();
         quick::parse(command, &specs, self.settings.unit)
     }
 
@@ -270,6 +270,7 @@ impl App {
         self.rules = store.load_rules().map_err(io_err("read the rules"))?;
         self.profiles = store.load_profiles().map_err(io_err("read the profiles"))?;
         self.unsaved = store.unsaved();
+        (self.registry, self.machine_problems) = roasters(&store);
         self.store = store;
         self.reload_roasts();
         self.settings = settings;

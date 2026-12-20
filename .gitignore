@@ -4,4 +4,4 @@ target/
 src-tauri/gen/
 *.log
 .DS_Store
-kaleido-probe.log
+probe.log

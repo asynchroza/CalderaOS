@@ -132,7 +132,20 @@ impl Store {
     pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root)?;
+        // Made up front so people can find where their own roaster files go.
+        fs::create_dir_all(root.join("roasters"))?;
         Ok(Store { root })
+    }
+
+    /// The roaster definitions added by hand, as `(file name, contents)`.
+    pub fn roaster_files(&self) -> Vec<(String, io::Result<String>)> {
+        json_files(&self.root.join("roasters"))
+            .into_iter()
+            .map(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                (name, fs::read_to_string(path))
+            })
+            .collect()
     }
 
     pub fn root(&self) -> &Path {
@@ -292,8 +305,10 @@ impl Store {
     pub fn export_zip(&self, to: &Path) -> io::Result<()> {
         let mut zip = zip::ZipWriter::new(fs::File::create(to)?);
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        let mut queue: Vec<PathBuf> =
-            ["settings.json", "machines", "profiles", "rules", "roasts"].iter().map(|n| self.root.join(n)).collect();
+        let mut queue: Vec<PathBuf> = ["settings.json", "machines", "profiles", "rules", "roasters", "roasts"]
+            .iter()
+            .map(|n| self.root.join(n))
+            .collect();
         while let Some(path) = queue.pop() {
             let hidden = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
             if hidden || path == to {

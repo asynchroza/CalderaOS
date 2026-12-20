@@ -5,10 +5,11 @@ use caldera_core::model::{Channel, EventType, LinkKind};
 use caldera_core::rules::{Action, Repeat, Rule, Trigger};
 use caldera_core::session::{Notice, Phase};
 use caldera_core::settings::{MachineConfig, Settings};
-use caldera_kaleido::M2_LITE;
 use caldera_machine::ConnectionState;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
+
+const M2_LITE: &str = "kaleido-m2-lite";
 
 fn start(dir: &std::path::Path) -> (AppHandle, Receiver<AppEvent>) {
     let (tx, rx) = channel();
@@ -77,7 +78,9 @@ fn preheat_charge_mark_drop_save() {
     assert_eq!(library.roasts[0].loss_pct, Some(13.3));
     let id = library.roasts[0].id.clone();
     let detail = app.call(move |a| a.roast_detail(&id)).unwrap().unwrap();
-    assert!(detail.roast.samples.len() > 50);
+    // Recorded past the turning point. How many samples that takes depends on the computer's speed.
+    let samples = &detail.roast.samples;
+    assert!(samples.len() > 10 && samples.last().is_some_and(|s| s.t >= 68.0), "{}", samples.len());
     assert!(detail.roast.automations_run.iter().any(|r| r.rule_id == "g_drop_cool"));
     assert!(events.try_iter().any(|e| matches!(e, AppEvent::Notice(Notice::Saved { batch: 1 }))));
     assert!(app.call(|a| a.snapshot().state.recovery).unwrap().is_none());
@@ -211,4 +214,22 @@ fn export_typescript_bindings() {
     ExportKind::export_all_to(dir).unwrap();
     caldera_core::quick::Setting::export_all_to(dir).unwrap();
     caldera_bluetooth::Device::export_all_to(dir).unwrap();
+}
+
+#[test]
+fn asking_again_for_the_roaster_in_use_keeps_the_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _events) = start(dir.path());
+    connect(&app);
+    send(&app, Intent::SetControl { channel: Channel::Drum, value: 35.0 });
+    wait(&app, "drum", |s| s.session.controls.drum == 35.0);
+
+    // Pressing Connect for the device already in use, as the setup screen allows.
+    let endpoint = app.call(|a| a.snapshot().state.endpoint).unwrap();
+    for port in [None, endpoint] {
+        let machine = MachineConfig { id: M2_LITE.into(), link: LinkKind::Usb, port };
+        send(&app, Intent::Connect { machine });
+        let state = app.call(|a| a.snapshot().state).unwrap();
+        assert_eq!((state.connection, state.session.controls.drum), (ConnectionState::Connected, 35.0));
+    }
 }

@@ -6,6 +6,7 @@ import type { LinkKind } from "../ipc/bindings/LinkKind";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import type { Theme } from "../ipc/bindings/Theme";
 import { BluetoothFinder } from "../components/BluetoothFinder";
+import { MachineProblems } from "../components/MachineProblems";
 import { GramStepper, Segmented, Switch } from "../components/ui";
 import { temp } from "../lib/format";
 import { ADDING_A_MACHINE } from "../lib/links";
@@ -35,7 +36,8 @@ export function Onboarding() {
     void send({ type: "connect", machine: { id: machine.id, link: kind, port: device } });
   };
   const next = () => {
-    if (step === 1) connect(link);
+    // Not every roaster has both links.
+    if (step === 1) connect(machine.links.includes(link) ? link : machine.links[0]);
     setStep(step + 1);
   };
   const finish = () => {
@@ -62,6 +64,7 @@ export function Onboarding() {
             <div>
               <h1 className="h1">Which roaster do you use?</h1>
               <p className="muted" style={{ fontSize: 16, margin: "8px 0 0" }}>CalderaOS supports {library.machines.map((m) => m.name).join(", ")} to start. More machines will come as contributors add them.</p>
+              <MachineProblems problems={library.machineProblems} />
             </div>
             <div className="grid3">
               {library.machines.map((m) => (
@@ -95,14 +98,14 @@ export function Onboarding() {
               <p className="muted" style={{ fontSize: 16, margin: "8px 0 0" }}>Switch the roaster on, then choose how it's connected.</p>
             </div>
             <div className="grid2">
-              {([["usb", "USB", "USB cable", "Most reliable while roasting"], ["bluetooth", "BT", "Bluetooth", "Pair it in your computer's Bluetooth settings first"]] as const).map(([kind, icon, name, hint]) => (
+              {([["usb", "USB", "USB cable", "Most reliable while roasting"], ["bluetooth", "BT", "Bluetooth", "Pair it in your computer's Bluetooth settings first"]] as const).filter(([kind]) => machine.links.includes(kind)).map(([kind, icon, name, hint]) => (
                 <button type="button" key={kind} className="pick" aria-pressed={link === kind} style={{ display: "flex", gap: 14, alignItems: "center" }} onClick={() => connect(kind)}>
                   <span className="btn-icon on-s2" style={{ fontWeight: 700, fontSize: 13 }}>{icon}</span>
                   <span><span style={{ display: "block", fontSize: 16, fontWeight: 600 }}>{name}</span><span className="small muted">{hint}</span></span>
                 </button>
               ))}
             </div>
-            {link === "bluetooth" && <BluetoothFinder machine={machine} onPick={(device) => connect("bluetooth", device)} />}
+            {link === "bluetooth" && <BluetoothFinder machine={machine} picked={port} connected={connected} onPick={(device) => connect("bluetooth", device)} />}
             <section className="card" style={{ padding: "8px 20px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 0" }}>
                 <span className="dot" style={{ width: 10, height: 10, background: colour }} />

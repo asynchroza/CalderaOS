@@ -8,6 +8,7 @@ import type { Setting } from "../ipc/bindings/Setting";
 import type { Settings as SettingsData } from "../ipc/bindings/Settings";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { BluetoothFinder } from "../components/BluetoothFinder";
+import { MachineProblems } from "../components/MachineProblems";
 import { VoiceSettings } from "../components/VoiceSettings";
 import { Confirm, ControlRow, GramStepper, Segmented, Switch, TopBar } from "../components/ui";
 import { CHANNELS, controlNumber, controlText, controlUnit, isSwitch } from "../lib/format";
@@ -82,6 +83,7 @@ export function Settings() {
 
         <section>
           <h2 className="h3">Machine</h2>
+          <MachineProblems problems={library.machineProblems} />
           <div className="card rows">
             <div>
               <span className="text">
@@ -93,7 +95,7 @@ export function Settings() {
             </div>
             <div>
               <span className="text"><span className="t1">Connection</span></span>
-              <Segmented label="Connection" value={s.machine?.link ?? "usb"} options={[["usb", "USB"], ["bluetooth", "Bluetooth"]]} onChange={(link) => s.machine && update({ machine: { ...s.machine, link, port: null } })} />
+              <Segmented label="Connection" value={s.machine?.link ?? "usb"} options={([["usb", "USB"], ["bluetooth", "Bluetooth"]] as const).filter(([kind]) => machine?.links.includes(kind) ?? true)} onChange={(link) => s.machine && update({ machine: { ...s.machine, link, port: null } })} />
             </div>
             {s.machine?.link === "bluetooth" && machine && (
               <div style={{ flexWrap: "wrap" }}>

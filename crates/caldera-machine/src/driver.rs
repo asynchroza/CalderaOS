@@ -62,7 +62,17 @@ pub struct DriverHandle {
     thread: Option<JoinHandle<()>>,
 }
 
+/// A driver told to stop that may still be letting go of its machine.
+pub struct Retired(Option<JoinHandle<()>>);
+
 impl DriverHandle {
+    /// Stops the driver without waiting, which can take as long as a connection attempt.
+    /// Give the result to `spawn_after`, so that the next driver starts once this one is done.
+    pub fn retire(mut self) -> Retired {
+        let _ = self.tx.send(Command::Shutdown);
+        Retired(self.thread.take())
+    }
+
     pub fn write(&self, channel: Channel, value: f64) {
         let _ = self.tx.send(Command::Write { channel, value });
     }
@@ -83,6 +93,17 @@ impl Drop for DriverHandle {
 }
 
 pub fn spawn(
+    connector: Box<dyn Connector>,
+    config: DriverConfig,
+    sink: impl FnMut(DriverEvent) + Send + 'static,
+) -> DriverHandle {
+    spawn_after(None, connector, config, sink)
+}
+
+/// Like `spawn`, but the machine is not touched until `previous` has closed it. A driver that is
+/// itself retired while it waits never connects at all.
+pub fn spawn_after(
+    previous: Option<Retired>,
     mut connector: Box<dyn Connector>,
     config: DriverConfig,
     mut sink: impl FnMut(DriverEvent) + Send + 'static,
@@ -91,6 +112,9 @@ pub fn spawn(
     let thread = std::thread::Builder::new()
         .name("caldera-machine".into())
         .spawn(move || {
+            if let Some(thread) = previous.and_then(|p| p.0) {
+                let _ = thread.join();
+            }
             let started = Instant::now();
             let mut state = ConnectionState::Searching;
             let mut ever_connected = false;

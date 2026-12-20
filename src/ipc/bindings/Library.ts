@@ -12,4 +12,8 @@ export type Library = { settings: Settings, rules: Array<Rule>, profiles: Array<
 /**
  * Newest first.
  */
-roasts: Array<RoastSummary>, machines: Array<MachineDescriptor>, dataDir: string, dataBytes: number, };
+roasts: Array<RoastSummary>, machines: Array<MachineDescriptor>, 
+/**
+ * Roaster files in the data folder that could not be used.
+ */
+machineProblems: Array<string>, dataDir: string, dataBytes: number, };

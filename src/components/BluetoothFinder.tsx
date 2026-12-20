@@ -11,7 +11,13 @@ import { attempt } from "../store";
 const SEARCH_MS = 13_000;
 const REFRESH_MS = 1000;
 
-export function BluetoothFinder({ machine, onPick }: { machine: MachineDescriptor; onPick: (address: string) => void }) {
+export function BluetoothFinder({ machine, picked, connected, onPick }: {
+  machine: MachineDescriptor;
+  /** The device being connected to, so that its button can say how that is going. */
+  picked?: string | null;
+  connected?: boolean;
+  onPick: (address: string) => void;
+}) {
   const [devices, setDevices] = useState<BluetoothDevice[]>([]);
   const [searching, setSearching] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
@@ -78,7 +84,10 @@ export function BluetoothFinder({ machine, onPick }: { machine: MachineDescripto
                 {d.paired ? "Paired" : "Not paired. Pair it, then search again."}
               </span>
             </span>
-            {d.serial && (
+            {d.serial && d.id === picked && (
+              <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} disabled>{connected ? "Connected" : "Connecting…"}</button>
+            )}
+            {d.serial && d.id !== picked && (
               <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} aria-label={`Connect to ${d.name}`} onClick={() => onPick(d.id)}>Connect</button>
             )}
             {!d.paired && (

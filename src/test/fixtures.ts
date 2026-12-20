@@ -65,6 +65,7 @@ export const library: Library = {
       ],
     },
   ],
+  machineProblems: [],
   dataDir: "/roasts",
   dataBytes: 0,
 };

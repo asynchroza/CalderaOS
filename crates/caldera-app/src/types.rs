@@ -39,6 +39,8 @@ pub struct Library {
     /// Newest first.
     pub roasts: Vec<RoastSummary>,
     pub machines: Vec<MachineDescriptor>,
+    /// Roaster files in the data folder that could not be used.
+    pub machine_problems: Vec<String>,
     pub data_dir: String,
     pub data_bytes: f64,
 }

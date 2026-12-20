@@ -177,3 +177,21 @@ describe("History", () => {
     expect(calls("update_roast")[0]).toMatchObject({ id: "b", tp_t: 69 });
   });
 });
+
+describe("Roasters added from files", () => {
+  const usbOnly = { ...library.machines[0], id: "plain", name: "Plain roaster", links: ["usb" as const] };
+
+  it("offers only the links a roaster has", () => {
+    arrange(appState(), { ...library, machines: [usbOnly] });
+    show(<Onboarding />);
+    click("Continue");
+    expect(screen.getByText("USB cable")).toBeTruthy();
+    expect(screen.queryByText("Bluetooth")).toBeNull();
+  });
+
+  it("says why a file was not loaded", () => {
+    arrange(appState(), { ...library, machineProblems: ["mine.json: give usb, bluetooth or both"] });
+    show(<Settings />);
+    expect(screen.getByRole("alert").textContent).toContain("mine.json: give usb, bluetooth or both");
+  });
+});

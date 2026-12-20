@@ -1,0 +1,37 @@
+{
+  "id": "kaleido-m2-lite",
+  "name": "Kaleido M2 Lite",
+  "setupTips": ["The roaster uses a CH34x USB serial chip. Some computers need its driver installed."],
+  "usb": { "baud": 57600, "vendorIds": ["1a86"] },
+  "bluetooth": { "names": ["roaster", "kaleido"] },
+  "protocol": {
+    "command": "{[$tag $value]}\n",
+    "bareCommand": "{[$tag]}\n",
+    "reply": { "start": "{", "end": "}", "separator": ",", "assign": ":", "numberedStatus": true },
+    "connect": [
+      { "tag": "PI", "awaitReply": true },
+      { "tag": "TU", "value": "C" },
+      { "tag": "SC", "value": "AR" }
+    ],
+    "poll": { "tag": "RD", "value": "A0" },
+    "disconnect": [{ "tag": "CL", "value": "AR" }],
+    "beanTemp": "BT",
+    "airTemp": "ET"
+  },
+  "controls": [
+    {
+      "channel": "heat",
+      "tag": "HP",
+      "write": [
+        { "tag": "HS", "value": "1", "when": "on" },
+        { "tag": "TS", "value": "250", "when": "on", "ifReads": { "target": 0 } },
+        { "tag": "HP" },
+        { "tag": "HS", "value": "0", "when": "off" }
+      ]
+    },
+    { "channel": "air", "tag": "FC" },
+    { "channel": "drum", "tag": "RC" },
+    { "channel": "target", "tag": "TS", "decimals": 1 },
+    { "channel": "cooling", "tag": "CS", "inStatus": false }
+  ]
+}

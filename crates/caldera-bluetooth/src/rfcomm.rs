@@ -50,6 +50,7 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 
 pub struct Channel {
     id: u32,
+    address: String,
     events: Receiver<Event>,
 }
 
@@ -79,7 +80,7 @@ impl Channel {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (tx, events) = mpsc::channel();
         // Made first: dropping it closes whatever gets started.
-        let channel = Channel { id, events };
+        let channel = Channel { id, address: address.to_string(), events };
         let address = address.to_string();
         on_main(move || start_open(&address, number, id, tx))??;
         let deadline = Instant::now() + OPEN_TIMEOUT;
@@ -116,8 +117,9 @@ impl Channel {
 impl Drop for Channel {
     fn drop(&mut self) {
         let id = self.id;
-        let _ = on_main(move || {
-            if let Some(open) = OPEN.with(|o| o.borrow_mut().remove(&id)) {
+        let closed = on_main(move || {
+            let open = OPEN.with(|o| o.borrow_mut().remove(&id));
+            if let Some(open) = &open {
                 // SAFETY: closing is allowed in any state.
                 unsafe {
                     open.channel.setDelegate(None);
@@ -125,7 +127,13 @@ impl Drop for Channel {
                     open.device.closeConnection();
                 }
             }
+            open.is_some()
         });
+        // The link takes a moment to go. A channel asked for before then is refused without a
+        // word, and the caller waits out the whole timeout.
+        if closed.unwrap_or(false) {
+            let _ = wait_until_gone(&self.address);
+        }
     }
 }
 
@@ -251,6 +259,11 @@ fn reset(address: &str) -> Result<()> {
     let target = address.to_string();
     // SAFETY: closing and asking about a connection are allowed in any state.
     on_main(move || device(&target).map(|d| unsafe { d.closeConnection() }))??;
+    wait_until_gone(address)
+}
+
+/// Waits for the link to a device to drop, then a little longer.
+fn wait_until_gone(address: &str) -> Result<()> {
     let deadline = Instant::now() + RESET_TIMEOUT;
     while Instant::now() < deadline {
         let target = address.to_string();
