@@ -1,0 +1,63 @@
+name: macOS build
+
+# A production (release) build of the app, to download and try. Only the newest one is kept.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # to delete the earlier builds
+
+concurrency:
+  group: macos-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest # Apple silicon
+    env:
+      ARTIFACT: CalderaOS-macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the disk image
+        env:
+          # No Apple developer certificate yet: sign ad hoc, so the bundle has a valid signature.
+          APPLE_SIGNING_IDENTITY: "-"
+        # The hardened runtime is only needed for notarising, and would block Bluetooth
+        # without an entitlement.
+        run: pnpm tauri build --bundles dmg --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'
+
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          compression-level: 0 # a disk image is already compressed
+
+      # After the upload, so a failed build leaves the last good one in place.
+      - name: Delete earlier builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ steps.upload.outputs.artifact-id }}
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT&per_page=100" \
+            --jq ".artifacts[] | select(.id != $KEEP) | .id")
+          for id in $ids; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
