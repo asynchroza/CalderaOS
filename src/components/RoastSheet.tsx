@@ -12,10 +12,11 @@ import { GAP_S, ROR_MAX, TEMP_MAX, TEMP_MIN, linePath, rorTicks, tempTicks } fro
 
 export const SHEET_WIDTH = 1000;
 export const SHEET_HEIGHT = 580;
+/** Shorter than this the curves are too flat to read, so the sheet shrinks as a whole. */
+export const SHEET_MIN_HEIGHT = 480;
 const LEFT = 40;
 const PLOT_WIDTH = 945;
 const PLOT_TOP = 40;
-const PLOT_BOTTOM = 380;
 /** A time label this close to the cursor's pill is left out. */
 const PILL_CLEAR = 44;
 
@@ -38,8 +39,17 @@ export const endOf = (samples: Sample[], events: Event[]) => events.find((e) => 
 export const timeToX = (t: number, tMax: number) => LEFT + t * (PLOT_WIDTH / tMax);
 export const xToTime = (x: number, tMax: number) => ((x - LEFT) * tMax) / PLOT_WIDTH;
 
-const Y = (v: number) => PLOT_BOTTOM - (v - TEMP_MIN) * ((PLOT_BOTTOM - PLOT_TOP) / (TEMP_MAX - TEMP_MIN));
-const YR = (r: number) => PLOT_BOTTOM - Math.max(0, Math.min(ROR_MAX, r)) * ((PLOT_BOTTOM - PLOT_TOP) / ROR_MAX);
+/** Where things sit on a sheet this tall. Only the plot stretches: what is under it moves along. */
+function layout(height: number) {
+  const extra = height - SHEET_HEIGHT;
+  const bottom = 380 + extra;
+  return {
+    extra,
+    bottom,
+    Y: (v: number) => bottom - (v - TEMP_MIN) * ((bottom - PLOT_TOP) / (TEMP_MAX - TEMP_MIN)),
+    YR: (r: number) => bottom - Math.max(0, Math.min(ROR_MAX, r)) * ((bottom - PLOT_TOP) / ROR_MAX),
+  };
+}
 const laneY = (top: number, v: number) => top + 36 - (Math.max(0, Math.min(100, v)) / 100) * 32;
 
 interface Data {
@@ -48,9 +58,12 @@ interface Data {
   ror: RorPoint[];
   unit: TempUnit;
   show: SheetShow;
+  /** In the sheet's units, against its width of 1000. */
+  height?: number;
 }
 
-const Curves = memo(function Curves({ samples, events, ror, unit, show }: Data) {
+const Curves = memo(function Curves({ samples, events, ror, unit, show, height = SHEET_HEIGHT }: Data) {
+  const { extra, bottom, Y, YR } = layout(height);
   const end = endOf(samples, events);
   const tMax = axisEnd(end);
   const X = (t: number) => timeToX(t, tMax);
@@ -78,12 +91,12 @@ const Curves = memo(function Curves({ samples, events, ror, unit, show }: Data) 
         ))}
       </g>
       {events.filter((e) => e.type !== "charge").map((e) => (
-        <line key={e.type} x1={X(e.t)} x2={X(e.t)} y1={PLOT_TOP} y2={show.lanes ? 540 : PLOT_BOTTOM} stroke="var(--mu)" strokeDasharray="2 4" opacity={0.35} />
+        <line key={e.type} x1={X(e.t)} x2={X(e.t)} y1={PLOT_TOP} y2={show.lanes ? 540 + extra : bottom} stroke="var(--mu)" strokeDasharray="2 4" opacity={0.35} />
       ))}
       {show.et && <path data-series="et" d={linePath(samples, (p) => p.et, X, Y)} fill="none" stroke="var(--et)" strokeWidth={2} strokeLinejoin="round" />}
       {show.ror && ror.length > 0 && <path data-series="ror" d={linePath(ror, (p) => p.v, X, YR)} fill="none" stroke="var(--ror)" strokeWidth={1.4} strokeLinejoin="round" />}
       {show.bt && <path data-series="bt" d={linePath(samples, (p) => p.bt, X, Y)} fill="none" stroke="var(--bt)" strokeWidth={2.6} strokeLinejoin="round" />}
-      {show.lanes && LANES.map((lane) => (
+      {show.lanes && LANES.map((lane) => ({ ...lane, top: lane.top + extra })).map((lane) => (
         <g key={lane.key} data-lane={lane.key}>
           <rect x={LEFT} y={lane.top} width={PLOT_WIDTH} height={40} rx={6} fill="var(--s2)" opacity={0.7} />
           <path d={linePath(samples, (p) => p[lane.key], X, (v) => laneY(lane.top, v))} fill="none" stroke={lane.color} strokeWidth={2} />
@@ -100,7 +113,8 @@ type Props = Data & {
   svgRef?: Ref<SVGSVGElement>;
 } & Omit<SVGProps<SVGSVGElement>, "cursor" | "ref">;
 
-export function RoastSheet({ samples, events, ror, unit, show, cursor, pinned, svgRef, ...svg }: Props) {
+export function RoastSheet({ samples, events, ror, unit, show, height = SHEET_HEIGHT, cursor, pinned, svgRef, ...svg }: Props) {
+  const { extra, bottom, Y, YR } = layout(height);
   const tMax = axisEnd(endOf(samples, events));
   const X = (t: number) => timeToX(t, tMax);
   const step = tMax > 1500 ? 2 : 1;
@@ -111,24 +125,24 @@ export function RoastSheet({ samples, events, ror, unit, show, cursor, pinned, s
   const dot = (cy: number, r: number, fill: string, key: string) => <circle key={key} data-dot={key} cx={cx} cy={cy} r={r} fill={fill} stroke="var(--s1)" strokeWidth={2} />;
 
   return (
-    <svg ref={svgRef} viewBox={`0 0 ${SHEET_WIDTH} ${SHEET_HEIGHT}`} preserveAspectRatio="xMidYMin meet" overflow="visible" fontFamily="Inter, sans-serif" {...svg}>
-      <Curves samples={samples} events={events} ror={ror} unit={unit} show={show} />
+    <svg ref={svgRef} viewBox={`0 0 ${SHEET_WIDTH} ${height}`} preserveAspectRatio="xMidYMin meet" overflow="visible" fontFamily="Inter, sans-serif" {...svg}>
+      <Curves samples={samples} events={events} ror={ror} unit={unit} show={show} height={height} />
       {events.map((e) => {
         const bt = e.bt ?? nearest(samples, e.t, GAP_S)?.bt;
         return bt !== undefined && <circle key={e.type} data-event={e.type} cx={X(e.t)} cy={Y(bt)} r={cursor?.event?.type === e.type ? 6.5 : 4.5} fill="var(--s1)" stroke="var(--bt)" strokeWidth={2} />;
       })}
       <g fontSize={11} fill="var(--mu)">
-        {minutes.map((m) => (cursor && Math.abs(X(m * 60) - cx) < PILL_CLEAR ? null : <text key={m} data-minute={m} x={X(m * 60)} y={568} textAnchor="middle">{m}:00</text>))}
+        {minutes.map((m) => (cursor && Math.abs(X(m * 60) - cx) < PILL_CLEAR ? null : <text key={m} data-minute={m} x={X(m * 60)} y={568 + extra} textAnchor="middle">{m}:00</text>))}
       </g>
       {cursor && (
         <g data-cursor>
-          <line x1={cx} x2={cx} y1={PLOT_TOP} y2={show.lanes ? 548 : PLOT_BOTTOM} stroke="var(--tx)" strokeWidth={1.2} />
+          <line x1={cx} x2={cx} y1={PLOT_TOP} y2={show.lanes ? 548 + extra : bottom} stroke="var(--tx)" strokeWidth={1.2} />
           {sample && show.bt && dot(Y(sample.bt), 5.5, "var(--bt)", "bt")}
           {sample && show.et && dot(Y(sample.et), 4.5, "var(--et)", "et")}
           {rate && show.ror && dot(YR(rate.v), 4.5, "var(--ror)", "ror")}
-          {sample && show.lanes && LANES.map((lane) => dot(laneY(lane.top, sample[lane.key]), 4, lane.color, lane.key))}
-          <rect x={cx - 28} y={553} width={56} height={22} rx={11} fill="var(--cta)" />
-          <text data-pill x={cx} y={568.5} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--oncta)">{clock(cursor.t)}</text>
+          {sample && show.lanes && LANES.map((lane) => dot(laneY(lane.top + extra, sample[lane.key]), 4, lane.color, lane.key))}
+          <rect x={cx - 28} y={553 + extra} width={56} height={22} rx={11} fill="var(--cta)" />
+          <text data-pill x={cx} y={568.5 + extra} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--oncta)">{clock(cursor.t)}</text>
           {pinned && (
             <text x={cx + (cx > 800 ? -6 : 6)} y={50} textAnchor={cx > 800 ? "end" : "start"} fontSize={11} fontWeight={600} fill="var(--mu)">pinned · click to release</text>
           )}

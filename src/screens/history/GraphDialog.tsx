@@ -1,7 +1,7 @@
 // One roast's graph at full size. Hover reads any moment, a click pins it, ← → step through it.
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { GAP_S } from "../../components/RoastChart";
-import { LANES, RoastSheet, SHEET_HEIGHT, SHEET_WIDTH, endOf, xToTime, type SheetShow } from "../../components/RoastSheet";
+import { LANES, RoastSheet, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, endOf, xToTime, type SheetShow } from "../../components/RoastSheet";
 import type { RoastDetail } from "../../ipc/bindings/RoastDetail";
 import type { TempUnit } from "../../ipc/bindings/TempUnit";
 import { EVENTS, batchNumber, clock, longDate, loss, rateToUnit, temp, timeOfDay } from "../../lib/format";
@@ -54,6 +54,23 @@ function Readout({ detail, unit, show, cursor }: { detail: RoastDetail; unit: Te
   );
 }
 
+/** The sheet height that gives it the same shape as the space it is in, so none is left empty. */
+function useSheetHeight() {
+  const space = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(SHEET_HEIGHT);
+  useEffect(() => {
+    const el = space.current;
+    if (!el) return;
+    const fit = () => el.clientWidth && setHeight(Math.max(SHEET_MIN_HEIGHT, Math.floor((SHEET_WIDTH * el.clientHeight) / el.clientWidth)));
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return [space, height] as const;
+}
+
 export function GraphDialog({ detail, profile, unit, show, onShow, onMoveTp, onClose }: Props) {
   const { roast, phases } = detail;
   const { samples, events } = roast;
@@ -64,6 +81,7 @@ export function GraphDialog({ detail, profile, unit, show, onShow, onMoveTp, onC
 
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const [space, height] = useSheetHeight();
   const graph = useRef<SVGSVGElement>(null);
   const pressedOutside = useRef(false);
   useEffect(() => {
@@ -108,7 +126,7 @@ export function GraphDialog({ detail, profile, unit, show, onShow, onMoveTp, onC
   /** The whole second under the pointer. The drawing is centred when the height limits its size. */
   const timeAt = (e: MouseEvent) => {
     const box = graph.current!.getBoundingClientRect();
-    const scale = Math.min(box.width / SHEET_WIDTH, box.height / SHEET_HEIGHT) || 1;
+    const scale = Math.min(box.width / SHEET_WIDTH, box.height / height) || 1;
     const x = (e.clientX - box.left - (box.width - SHEET_WIDTH * scale) / 2) / scale;
     return Math.max(0, Math.min(Math.round(end), Math.round(xToTime(x, axisEnd(end)))));
   };
@@ -159,7 +177,7 @@ export function GraphDialog({ detail, profile, unit, show, onShow, onMoveTp, onC
             <div className="gd-readout" aria-live="polite">
               <Readout detail={detail} unit={unit} show={show} cursor={cursor} />
             </div>
-            <div className="gd-plot">
+            <div ref={space} className="gd-plot">
               <RoastSheet
                 svgRef={graph}
                 samples={samples}
@@ -167,6 +185,7 @@ export function GraphDialog({ detail, profile, unit, show, onShow, onMoveTp, onC
                 ror={detail.ror}
                 unit={unit}
                 show={show}
+                height={height}
                 cursor={cursor}
                 pinned={!!pinned}
                 role="img"

@@ -1,7 +1,7 @@
 // The History graph dialog: opening, the cursor, and what it reads.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Event } from "../ipc/bindings/Event";
 import { axisEnd, describe as describeMoment, resolve } from "../lib/graph";
 import { History } from "../screens/History";
@@ -140,6 +140,17 @@ describe("History graph dialog", () => {
     press("Escape");
     fireEvent.click(thumb);
     expect(screen.getByRole("button", { name: "RoR" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("takes the shape of the space it is given", async () => {
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(800);
+    const tall = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+    const { dialog, graph } = await openGraph();
+    expect(graph.getAttribute("viewBox")).toBe("0 0 1000 750");
+    // The plot grew, so what is under it moved down by the same amount.
+    expect(dialog.querySelector('.gd-plot [data-minute="0"]')!.getAttribute("y")).toBe("738");
+    width.mockRestore();
+    tall.mockRestore();
   });
 
   it("still moves the turning point", async () => {
