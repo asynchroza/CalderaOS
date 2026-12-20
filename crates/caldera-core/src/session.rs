@@ -18,6 +18,9 @@ use ts_rs::TS;
 
 const STEADY_WINDOW_S: f64 = 60.0;
 const STEADY_RANGE_C: f64 = 2.0;
+/// This close to the preheat target counts as being at it: a bean probe wanders a degree or two
+/// either side while the roaster holds.
+const AT_TARGET_C: f64 = 3.0;
 /// If preheat never settles, the timeout counts from this long after it started.
 const PREHEAT_SETTLE_LIMIT_S: f64 = 900.0;
 /// While following, the target is kept this far above the profile's drop temperature, because
@@ -899,6 +902,8 @@ impl Session {
         let bt = self.live.map(|l| l.0);
         let progress = match (p.start_bt, bt) {
             _ if ready => 1.0,
+            // Also covers a preheat that started hot, where there is next to nothing to measure.
+            (_, Some(bt)) if bt >= target - AT_TARGET_C => 1.0,
             (Some(start), Some(bt)) if target > start => ((bt - start) / (target - start)).clamp(0.0, 1.0),
             _ => 0.0,
         };
@@ -1154,7 +1159,10 @@ impl Session {
         }
         let (lo, hi) = p.history.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &(_, v)| (lo.min(v), hi.max(v)));
         let warmed = bt >= target - 15.0 || bt - start_bt >= 30.0;
-        if hi - lo <= STEADY_RANGE_C && warmed {
+        // Steady wherever the roaster settled, or wandering around the target.
+        let settled = hi - lo <= STEADY_RANGE_C && warmed;
+        let at_target = lo >= target - AT_TARGET_C && hi <= target + AT_TARGET_C;
+        if settled || at_target {
             p.ready_at = Some(now);
             if notify {
                 out.push(Effect::Notice(Notice::PreheatReady { target }));

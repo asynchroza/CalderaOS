@@ -324,6 +324,35 @@ fn preheat_sends_values_heat_last_and_stop_zeroes() {
     assert_eq!(s.phase(), Phase::Idle);
 }
 
+/// Readings a Kaleido M2 Lite gave while holding its target, moved to a 200 °C target.
+#[test]
+fn preheat_is_ready_while_the_probe_wanders_around_the_target() {
+    let wander = [200.0, 199.6, 199.4, 201.0, 201.3, 200.7, 200.3, 200.1, 199.6, 199.1, 199.0, 199.7];
+    let mut s = session(Vec::new());
+    s.on_reading(0.0, reading(199.0, 150.0));
+    s.toggle_preheat(0.0);
+    // Started hot: the button is already full, and a dip under the target does not drain it.
+    for t in 1..=120 {
+        s.on_reading(f64::from(t), reading(wander[t as usize % wander.len()], 160.0));
+        assert_eq!(s.view(f64::from(t)).preheat.unwrap().progress, 1.0);
+    }
+    assert!(s.view(120.0).preheat.unwrap().ready);
+}
+
+#[test]
+fn preheat_is_not_ready_while_the_temperature_is_still_climbing() {
+    let mut s = session(Vec::new());
+    s.on_reading(0.0, reading(150.0, 150.0));
+    s.toggle_preheat(0.0);
+    // 6 °C a minute, ending just short of the target.
+    for t in 1..=470 {
+        s.on_reading(f64::from(t), reading(150.0 + f64::from(t) * 0.1, 160.0));
+    }
+    let view = s.view(470.0).preheat.unwrap();
+    assert!(!view.ready);
+    assert_eq!(view.progress, 1.0, "within a few degrees counts as full");
+}
+
 #[test]
 fn charge_from_preheat_keeps_the_heaters() {
     let mut s = session(Vec::new());
