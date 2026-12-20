@@ -29,6 +29,8 @@ export function noticeText(n: Notice, unit: TempUnit): { text: string; danger: b
       const d = describeRule(n.rule, unit);
       return info(`Automation · ${d.when} → ${d.then}`);
     }
+    case "undone_kept_rules":
+      return info(`${EVENTS[n.event]} undone · not reverted, as they had already run: ${n.rules.join(", ")}`);
     case "alert":
       return n.level === "danger" ? bad(n.message) : info(n.message);
     case "preheat_ready":

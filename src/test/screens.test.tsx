@@ -8,7 +8,7 @@ import { Onboarding } from "../screens/Onboarding";
 import { Roast } from "../screens/Roast";
 import { Settings } from "../screens/Settings";
 import { useStore } from "../store";
-import { appState, arrange, calls, intents, library, settings } from "./fixtures";
+import { appState, arrange, calls, intents, library, noPhases, settings } from "./fixtures";
 
 const show = (screenElement: React.ReactNode) => render(<MemoryRouter>{screenElement}</MemoryRouter>);
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -21,11 +21,11 @@ const withRoasts = { ...library, roasts: [summary("b", 2, "Huila"), summary("a",
 const detail = {
   roast: {
     id: "b", batch: 2, coffee: "Huila", startedAt: "2026-12-01T10:00:00+00:00", machine: { name: "Kaleido M2 Lite" },
-    greenWeightG: 150, roastedWeightG: 128, notes: "", samples: [], automationsRun: [],
+    greenWeightG: 150, roastedWeightG: 128, notes: "", samples: [], automationsRun: [], undone: [],
     events: [{ type: "tp", t: 68, bt: 91, auto: true }],
   },
   ror: [],
-  phases: { total: 600, drying: null, maillard: null, development: null, dtr: null },
+  phases: { ...noPhases, total: 600 },
 };
 
 describe("toasts and samples", () => {

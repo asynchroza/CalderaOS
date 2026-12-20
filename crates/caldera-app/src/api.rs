@@ -22,10 +22,7 @@ impl App {
             Intent::NextStage => self.session.next_stage(now),
             Intent::Charge => self.session.charge(now),
             Intent::Drop => self.session.drop_beans(now),
-            Intent::Undo => {
-                self.session.undo();
-                Vec::new()
-            }
+            Intent::Undo => self.session.undo(now),
             Intent::SetControl { channel, value } => self.session.set_control(now, channel, value),
             Intent::Quick { command } => self.session.quick(now, &command),
             Intent::StartMachineCooldown => self.session.start_cooldown(now),

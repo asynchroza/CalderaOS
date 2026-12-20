@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type { Drift } from "../ipc/bindings/Drift";
+import type { EventType } from "../ipc/bindings/EventType";
 import type { FollowMode } from "../ipc/bindings/FollowMode";
 import type { Profile } from "../ipc/bindings/Profile";
 import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
@@ -41,8 +42,11 @@ const follow = {
     { channel: "drum" as const, mode: "plan" as const },
   ],
   drop: { due: null, remainingS: 225, progress: 0.6, t: 585, bt: 208 },
+  dryT: 270,
+  dryBt: 150,
   fcT: 480,
   fcBt: 196,
+  waiting: [] as EventType[],
   drift: null as Drift | null,
 };
 const roasting = (extra: Partial<typeof follow> = {}, events: any[] = []) =>
@@ -201,6 +205,35 @@ describe("Roasting with a profile", () => {
     expect(intents()).toEqual([{ type: "follow_again" }]);
   });
 
+  it("offers Dry end until it is marked, and says when it waits for a tap", () => {
+    const before = (extra: Partial<typeof follow> = {}, events: any[] = []) => {
+      const state = roasting(extra, events);
+      return { ...state, session: { ...state.session, nextStage: "dry_end" as const } };
+    };
+    arrange(before(), withProfile, answers);
+    const view = show(<Roast />);
+    expect(screen.getByText("expected ~4:30 · 150°")).toBeTruthy();
+    expect(screen.getByText("Optional. It is marked by itself at the profile's temperature.")).toBeTruthy();
+    click(/^Dry end/);
+    expect(intents()).toEqual([{ type: "next_stage" }]);
+    view.unmount();
+
+    arrange(before({ waiting: ["dry_end"] }), withProfile, answers);
+    const waiting = show(<Roast />);
+    expect(screen.getByText("Waiting for you. Air and Drum stay as they were until you tap.")).toBeTruthy();
+    waiting.unmount();
+
+    arrange(roasting({}, [{ type: "dry_end", t: 270, bt: 150, auto: true }]), withProfile, answers);
+    show(<Roast />);
+    expect(screen.queryByRole("region", { name: "Dry end" })).toBeNull();
+  });
+
+  it("says on the First crack card when it waits for a tap", () => {
+    arrange(roasting({ waiting: ["fc_start"] }), withProfile, answers);
+    show(<Roast />);
+    expect(screen.getByText("Waiting for you. Air and Drum stay as they were until you tap.")).toBeTruthy();
+  });
+
   it("drops the First crack card once it has been tapped", () => {
     arrange(roasting({}, [{ type: "fc_start", t: 471, bt: 196 }]), withProfile, answers);
     show(<Roast />);
@@ -217,6 +250,9 @@ describe("Roasting with a profile", () => {
   it("words the new notices", () => {
     expect(noticeText({ kind: "follow_started", profile: "Guji", detected: true }, "C")?.text).toBe("Charge detected · following Guji");
     expect(noticeText({ kind: "control_paused", channel: "air" }, "C")?.text).toBe("Air paused · the rest keeps following");
+    expect(noticeText({ kind: "undone_kept_rules", event: "dry_end", rules: ["Heat down", "Air up"] }, "C")?.text).toBe(
+      "Dry end undone · not reverted, as they had already run: Heat down, Air up",
+    );
     expect(noticeText({ kind: "drop_due", t: 590, bt: 208.1, reason: "bean" }, "C")?.text).toBe("Drop now · bean at 208.1°");
   });
 });

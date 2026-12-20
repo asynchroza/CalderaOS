@@ -1,7 +1,8 @@
 //! Running a profile: spotting the beans going in, the Auto heat controller, and the state of a
 //! followed roast. The session decides what to send; nothing here does I/O.
 
-use crate::model::{Channel, Event, EventType, FollowLog, FollowMode, PausedSpan, Segment};
+pub use crate::model::Held;
+use crate::model::{Channel, EventType, FollowLog, FollowMode, PausedSpan, Segment};
 use crate::profile::{planned_time, value_at, Curve, Profile, StepValue};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -147,6 +148,18 @@ pub struct DropDue {
     pub alerted_at: f64,
 }
 
+/// Where the stages come in a roast.
+fn stage_rank(kind: EventType) -> u8 {
+    match kind {
+        EventType::Charge => 0,
+        EventType::Tp => 1,
+        EventType::DryEnd => 2,
+        EventType::FcStart => 3,
+        EventType::ScStart => 4,
+        EventType::Drop => 5,
+    }
+}
+
 /// The profile being run, as it was at charge: editing the file does not change this roast.
 #[derive(Debug)]
 pub struct Follow {
@@ -156,8 +169,9 @@ pub struct Follow {
     pub paused: BTreeSet<Channel>,
     pub auto: Box<dyn AutoHeat>,
     pub drop_due: Option<DropDue>,
-    /// A first-crack estimate that a tap replaced, brought back if the tap is undone.
-    pub replaced_estimate: Option<Event>,
+    /// Stages the user has undone, with the controls as they were just before each was marked.
+    /// Nothing marks them but the user, and the controls stay as they were until then.
+    pub waiting: Vec<(EventType, Held)>,
 }
 
 impl Follow {
@@ -170,7 +184,7 @@ impl Follow {
             paused: BTreeSet::new(),
             auto: Box::new(HeatPercent::default()),
             drop_due: None,
-            replaced_estimate: None,
+            waiting: Vec::new(),
         })
     }
 
@@ -179,6 +193,43 @@ impl Follow {
         self.mode == FollowMode::Following
             && crate::profile::PLANNED.contains(&channel)
             && !self.paused.contains(&channel)
+    }
+
+    /// What one control should be: held where it was while a stage waits, otherwise the plan's.
+    pub fn wanted(&self, channel: Channel, t: f64, happened: &HashMap<EventType, f64>) -> Option<StepValue> {
+        match self.holding(channel) {
+            Some(v) => Some(StepValue::Percent(v)),
+            None => self.plan_value(channel, t, happened),
+        }
+    }
+
+    /// The value the earliest waiting stage holds a control at. `None` leaves it to the plan.
+    pub fn holding(&self, channel: Channel) -> Option<f64> {
+        let (_, held) = self.waiting.iter().min_by_key(|(kind, _)| stage_rank(*kind))?;
+        match channel {
+            Channel::Heat => held.heat,
+            Channel::Air => held.air,
+            Channel::Drum => held.drum,
+            Channel::Target | Channel::Cooling => None,
+        }
+    }
+
+    /// Is this stage, or an earlier one, waiting for the user? Then it is not marked by itself.
+    pub fn blocks(&self, kind: EventType) -> bool {
+        self.waiting.iter().any(|(k, _)| stage_rank(*k) <= stage_rank(kind))
+    }
+
+    pub fn wait_for(&mut self, kind: EventType, held: Held) {
+        self.waiting.retain(|(k, _)| *k != kind);
+        self.waiting.push((kind, held));
+    }
+
+    /// The user marked `kind`: it, and any earlier stage still waiting, are over. Returns them.
+    pub fn marked(&mut self, kind: EventType) -> Vec<EventType> {
+        let (over, still): (Vec<_>, Vec<_>) =
+            self.waiting.drain(..).partition(|(k, _)| stage_rank(*k) <= stage_rank(kind));
+        self.waiting = still;
+        over.into_iter().map(|(k, _)| k).collect()
     }
 
     /// What the plan asks of one control. Stages that have happened use their actual time. One

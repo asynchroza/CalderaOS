@@ -6,6 +6,7 @@ import type { FollowLog } from "./FollowLog";
 import type { MachineRef } from "./MachineRef";
 import type { PreCharge } from "./PreCharge";
 import type { Sample } from "./Sample";
+import type { UndoneMark } from "./UndoneMark";
 import type { Units } from "./Units";
 
 /**
@@ -15,4 +16,8 @@ export type Roast = { format: string, version: number, id: string, batch: number
 /**
  * The machine's state at charge. Roasts saved before it was recorded have none.
  */
-preCharge?: PreCharge, units: Units, events: Array<Event>, automationsRun: Array<AutomationRun>, samples: Array<Sample>, notes: string, };
+preCharge?: PreCharge, units: Units, events: Array<Event>, automationsRun: Array<AutomationRun>, 
+/**
+ * Marks taken back with Undo, in the order it was done.
+ */
+undone: Array<UndoneMark>, samples: Array<Sample>, notes: string, };

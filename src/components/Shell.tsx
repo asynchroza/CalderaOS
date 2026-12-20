@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ViewActive } from "../lib/view";
-import { EVENTS, clock, roastStage, temp } from "../lib/format";
+import { EVENTS, PHASE_NAMES, clock, elapsed, temp } from "../lib/format";
 import { Automations } from "../screens/Automations";
 import { Help } from "../screens/Help";
 import { History } from "../screens/History";
@@ -38,7 +38,7 @@ function LivePill({ away }: { away: boolean }) {
   const settings = useStore((st) => st.library!.settings);
   const navigate = useNavigate();
   const unit = settings.unit;
-  const stage = s.phase === "roasting" ? roastStage(s.events) : s.phase === "preheating" ? "Preheating" : s.phase === "cooling" ? "Cooling" : "";
+  const stage = s.phase === "roasting" ? PHASE_NAMES[s.phases.current] : s.phase === "preheating" ? "Preheating" : s.phase === "cooling" ? "Cooling" : "";
 
   return (
     <>
@@ -56,7 +56,7 @@ function LivePill({ away }: { away: boolean }) {
             )}
             {s.phase === "roasting" && (
               <>
-                <span className="time">{clock(s.t)}</span>
+                <span className="time">{elapsed(s.t)}</span>
                 <span className="muted">{stage} · {temp(s.bt, unit)}</span>
               </>
             )}

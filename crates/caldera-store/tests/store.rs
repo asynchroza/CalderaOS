@@ -27,6 +27,7 @@ fn roast() -> Roast {
             Event { kind: EventType::Drop, t: 2.0, bt: None, auto: false, estimated: false },
         ],
         automations_run: vec![],
+        undone: vec![],
         samples: vec![sample(0.0), sample(1.0), sample(2.0)],
         notes: "Good".into(),
     }

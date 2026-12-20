@@ -3,20 +3,25 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { Event } from "../ipc/bindings/Event";
+import type { Phases } from "../ipc/bindings/Phases";
 import { axisEnd, describe as describeMoment, resolve } from "../lib/graph";
 import { History } from "../screens/History";
 import { appState, arrange, calls, library } from "./fixtures";
 
 const event = (type: Event["type"], t: number, bt: number, auto = false) => ({ type, t, bt, auto }) as Event;
 const events = [event("charge", 0, 169.5), event("tp", 40, 91.9, true), event("dry_end", 248, 155.1, true), event("fc_start", 431, 189.3), event("drop", 528, 204.9)];
-const phases = { total: 528, drying: 248, maillard: 183, development: 97, dtr: 97 / 528 };
+const phases: Phases = {
+  total: 528, finished: true, current: "development",
+  drying: 248, maillard: 183, development: 97,
+  dryingShare: (248 / 528) * 100, maillardShare: (183 / 528) * 100, developmentShare: (97 / 528) * 100, dtr: 97 / 528,
+};
 // One reading a second, each value recognisable from its time.
 const samples = Array.from({ length: 529 }, (_, t) => ({ t, bt: 100 + t / 10, et: 150 + t / 100, heat: t < 431 ? 60 : 45, air: 30, drum: 60 }));
 const ror = samples.filter((s) => s.t >= 70).map((s) => ({ t: s.t, v: s.t / 100 }));
 
 const roast = {
   id: "r", batch: 1, coffee: "Sheka", startedAt: "2026-12-20T18:29:00+02:00", machine: { name: "Kaleido M2 Lite" },
-  profileId: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [],
+  profileId: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [], undone: [],
 };
 const summary = { id: "r", batch: 1, coffee: "Sheka", startedAt: roast.startedAt, profileId: null, greenWeightG: 150, roastedWeightG: 131, lossPct: 12.7, totalS: 528, dtr: 0.18, notes: "", chargeEt: 166.6, soakS: 120, batchInSession: 2 };
 
@@ -49,7 +54,7 @@ describe("cursor maths", () => {
     expect(describeMoment({ t: 192 }, events, phases)).toEqual({ title: "Drying", context: "3:12 into drying" });
     expect(describeMoment({ t: 471 }, events, phases)).toEqual({ title: "Development", context: "0:40 into development · DTR 8%" });
     expect(describeMoment(resolve({ ev: "charge" }, events)!, events, phases).context).toBe("Roast starts");
-    expect(describeMoment(resolve({ ev: "drop" }, events)!, events, phases).context).toBe("Total 8:48 · development 1:37 · DTR 18%");
+    expect(describeMoment(resolve({ ev: "drop" }, events)!, events, phases).context).toBe("Total 8:48 · development 1:37 · DTR 18.4%");
     expect(describeMoment(resolve({ ev: "tp" }, events)!, events, phases).title).toBe("Turning point · auto");
   });
 

@@ -34,6 +34,7 @@ leaves the controls to you.
 | **Follow profile again** | The plan resumes from now. Missed steps are not replayed |
 | **Cool down machine**, in the machine panel | Takes over, turns the heat off, then eases Air and Drum down |
 | Tap **First crack** | Records the real time, replacing any estimate |
+| **Undo** | Removes the last stage marked, by you or by the profile. Dry end and First crack then wait for your tap: Air and Drum go back to what they were just before the mark and stay there until you mark it |
 | **Drop now** | Ends the roast. CalderaOS never drops for you |
 
 ## Batch to batch
@@ -123,10 +124,46 @@ against the simulator, which does not respond to Heat.
 
 | Stage | How it is marked |
 |---|---|
-| Dry end | Automatically, at the profile's Dry end temperature |
-| First crack | Your tap. Otherwise estimated at the profile's temperature and shown as "FC (est.)" |
+| Dry end | Automatically, at the profile's Dry end temperature, or by your tap on the **Dry end** card. Undo removes it, and it is not marked again until you tap |
+| First crack | Your tap. Otherwise estimated at the profile's temperature and shown as "FC (est.)". Undo removes either, and it waits for your tap |
 | Second crack | Not offered while following: the big button goes from First crack to Drop |
 | Drop | Due at the drop temperature or drop time, whichever is first. The alert repeats every 60 s |
+
+An undone stage holds Air and Drum as they were just before it. Heat stays on Auto if it was.
+Nothing later is marked by the profile while it waits, so no first crack is estimated while Dry end
+does. When you mark it, the plan's steps for that stage start at once.
+
+| Decision | Why | From |
+|---|---|---|
+| An undone stage waits for your tap and holds the controls as they were just before it | "It is not dry end for real": go back, and move on only when it is | yours |
+| The stages after it are not marked by the profile meanwhile | The plan stays on the earlier stage's settings until you say so | yours |
+| Only Dry end and First crack wait. Turning point and Charge cannot be undone when detected | The rate of rise is measured from the turning point | build |
+| Undo does not revert what automations already set, and says so in a toast | They are not part of the plan, and reverting them could undo what you set by hand | yours |
+| Every Undo is saved in the roast (`undone`), with what was held and when it ended | The final marks hide what you decided on the way | yours |
+
+#### Undo and automations
+
+Undo puts back the plan's Heat, Air and Drum, and only those. An **automation** (a rule from the
+Automations screen, such as "at Dry end, set Heat 60") that already ran for the stage has sent its
+values, and Undo does not take them back: the controls it set stay as they are. A toast names
+those automations, for example "Dry end undone · not reverted, as they had already run: Heat down".
+They run again when you mark the stage for real. Set the controls by hand if they should be
+different in the meantime.
+
+#### What the roast keeps
+
+Every Undo is saved in the roast file, under `undone`, so that a later look (or a program
+analysing your roasts) can see what was marked, what you decided and what the machine did about it:
+
+| Field | Meaning |
+|---|---|
+| `event` | The mark as it stood: stage, time, bean temperature, and whether it was automatic or an estimate |
+| `undoneAt` | Seconds since charge when you undid it |
+| `held` | Following only: the Heat, Air and Drum the controls were held at, as they were just before the mark. Heat is left out if it was on Auto |
+| `releasedAt` | When you marked the stage again and the hold ended. Missing if you never did |
+| `notReverted` | The automations that had already run for the stage, whose values stayed |
+
+The marks themselves (`events`) show only what you ended up with.
 
 ### Saving a past roast
 

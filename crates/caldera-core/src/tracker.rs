@@ -75,9 +75,9 @@ impl Tracker {
         self.events.sort_by(|a, b| a.t.total_cmp(&b.t));
     }
 
-    /// Removes the most recent event the user marked, except charge.
+    /// Removes the most recent event that can be undone.
     pub fn undo(&mut self) -> Option<Event> {
-        let i = self.events.iter().rposition(|e| !e.auto && e.kind != EventType::Charge)?;
+        let i = self.events.iter().rposition(Event::can_undo)?;
         Some(self.events.remove(i))
     }
 

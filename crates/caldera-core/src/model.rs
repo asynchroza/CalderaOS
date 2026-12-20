@@ -140,6 +140,14 @@ pub struct Event {
     pub estimated: bool,
 }
 
+impl Event {
+    /// Any mark but charge, including the stages a profile marks by itself. The turning point
+    /// the app detects stays: the rate of rise is measured from it.
+    pub fn can_undo(&self) -> bool {
+        self.kind != EventType::Charge && !(self.auto && self.kind == EventType::Tp)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 pub struct Sample {
     pub t: f64,
@@ -227,6 +235,46 @@ pub struct FollowLog {
     pub paused_channels: Vec<PausedSpan>,
 }
 
+/// Heat, Air and Drum as they were. `None`: Heat that was on Auto, or no reading to go by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, TS)]
+pub struct Held {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub heat: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub air: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub drum: Option<f64>,
+}
+
+/// A mark the user took back with Undo. Kept in the roast, so that what was marked, what was
+/// decided and what the machine did about it can all be read back later.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoneMark {
+    /// The mark as it stood: which stage, when, the bean temperature, and whether it was
+    /// automatic or estimated.
+    pub event: Event,
+    /// Seconds since charge when it was undone.
+    pub undone_at: f64,
+    /// Following a profile: the controls were held at these, as they were just before the mark,
+    /// until the stage was marked by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub held: Option<Held>,
+    /// Seconds since charge when the hold ended, with the stage marked by hand. Not there if it
+    /// never was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub released_at: Option<f64>,
+    /// Automations that had already run for this stage. What they set was not reverted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub not_reverted: Vec<String>,
+}
+
 pub const ROAST_FORMAT: &str = "calderaos.roast";
 pub const ROAST_VERSION: u32 = 1;
 
@@ -264,6 +312,9 @@ pub struct Roast {
     pub events: Vec<Event>,
     #[serde(default)]
     pub automations_run: Vec<AutomationRun>,
+    /// Marks taken back with Undo, in the order it was done.
+    #[serde(default)]
+    pub undone: Vec<UndoneMark>,
     pub samples: Vec<Sample>,
     #[serde(default)]
     pub notes: String,

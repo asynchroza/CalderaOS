@@ -3,7 +3,7 @@
 
 use crate::cooldown;
 use crate::follow::{
-    ChargeDetector, DropDue, DropReason, Follow, HeatInput, HeatPercent, Recent, CHARGE_WINDOW_C, DROP_REPEAT_S,
+    ChargeDetector, DropDue, DropReason, Follow, HeatInput, HeatPercent, Held, Recent, CHARGE_WINDOW_C, DROP_REPEAT_S,
     RECOVERY_C, RECOVERY_S,
 };
 use crate::maths::{phases, Phases, TP_RISE_C};
@@ -109,6 +109,12 @@ pub enum Notice {
     },
     RuleFired {
         rule: Rule,
+    },
+    /// A stage was undone, but automations had already run for it, and what they set stays.
+    UndoneKeptRules {
+        event: EventType,
+        /// The names of those automations.
+        rules: Vec<String>,
     },
     Alert {
         message: String,
@@ -276,8 +282,12 @@ pub struct FollowView {
     pub deviation: Option<f64>,
     pub controls: Vec<ControlState>,
     pub drop: DropView,
+    pub dry_t: f64,
+    pub dry_bt: f64,
     pub fc_t: f64,
     pub fc_bt: f64,
+    /// Stages the user undid: not marked until they do it, the controls held as they were.
+    pub waiting: Vec<EventType>,
     /// The latest warning that this roast is off its reference.
     pub drift: Option<Drift>,
 }
@@ -359,6 +369,7 @@ pub struct Session {
     /// The profile this roast is following.
     follow: Option<Follow>,
     follow_log: FollowLog,
+    undone: Vec<UndoneMark>,
     charge_detected: Option<ChargeSource>,
     detector: ChargeDetector,
     unproven: Option<Unproven>,
@@ -404,6 +415,7 @@ impl Session {
             profile: None,
             follow: None,
             follow_log: FollowLog::default(),
+            undone: Vec::new(),
             charge_detected: None,
             detector: ChargeDetector::default(),
             unproven: None,
@@ -642,10 +654,7 @@ impl Session {
             if !self.tracker.events[i].estimated {
                 return out;
             }
-            let estimate = self.tracker.events.remove(i);
-            if let Some(follow) = self.follow.as_mut() {
-                follow.replaced_estimate = Some(estimate);
-            }
+            self.tracker.events.remove(i);
         }
         self.mark(EventType::FcStart, now - self.charged_at, Scope::Roasting, &mut out);
         self.drive(now - self.charged_at, &mut out);
@@ -668,21 +677,73 @@ impl Session {
         out
     }
 
-    pub fn undo(&mut self) {
+    /// Removes the last mark, and keeps a record of having done so. Following, an undone dry end
+    /// or first crack is not marked again until the user does it, and Heat, Air and Drum go back
+    /// to what they were just before it.
+    pub fn undo(&mut self, now: f64) -> Vec<Effect> {
+        let mut out = Vec::new();
         if self.phase != Phase::Roasting {
-            return;
+            return out;
         }
-        if let Some(mistake) = self.tracker.undo() {
-            // Its rules run again when the stage is marked for real. Values already sent stay.
-            for rule in self.rules.iter().filter(|r| r.trigger.waits_for(mistake.kind)) {
-                self.tracker.engine.forget(&rule.id);
+        let Some(mistake) = self.tracker.undo() else { return out };
+        // What its rules set stays set. They run again when the stage is marked for real.
+        let kept = self.rules_that_ran_for(&mistake);
+        for rule in self.rules.iter().filter(|r| r.trigger.waits_for(mistake.kind)) {
+            self.tracker.engine.forget(&rule.id);
+        }
+        let waits = matches!(mistake.kind, EventType::DryEnd | EventType::FcStart) && self.follow.is_some();
+        let held = waits.then(|| self.controls_before(mistake.t));
+        self.undone.push(UndoneMark {
+            event: mistake,
+            undone_at: round1(now - self.charged_at),
+            held,
+            released_at: None,
+            not_reverted: kept.iter().map(|(id, _)| id.clone()).collect(),
+        });
+        if !kept.is_empty() {
+            let rules = kept.into_iter().map(|(_, name)| name).collect();
+            out.push(Effect::Notice(Notice::UndoneKeptRules { event: mistake.kind, rules }));
+        }
+        if let Some(held) = held {
+            if let Some(follow) = self.follow.as_mut() {
+                follow.wait_for(mistake.kind, held);
             }
-            if mistake.kind == EventType::FcStart {
-                if let Some(estimate) = self.follow.as_mut().and_then(|f| f.replaced_estimate.take()) {
-                    self.tracker.add_event(estimate);
-                }
+            self.drive(now - self.charged_at, &mut out);
+        }
+        out
+    }
+
+    /// Rules, as (id, name), whose actions ran for the stage `mistake` marked. Alerts only
+    /// speak, and a skipped action set nothing, so neither counts.
+    fn rules_that_ran_for(&self, mistake: &Event) -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> = Vec::new();
+        for run in &self.tracker.automations_run {
+            let sets = run.actions.iter().any(|a| matches!(a, Action::Set { .. }));
+            // A mark's time is rounded to a tenth, a firing's is not.
+            if run.skipped.is_some()
+                || !sets
+                || run.t < mistake.t - 0.05
+                || found.iter().any(|(id, _)| *id == run.rule_id)
+            {
+                continue;
+            }
+            if let Some(rule) = self.rules.iter().find(|r| r.id == run.rule_id && r.trigger.waits_for(mistake.kind)) {
+                found.push((rule.id.clone(), rule.name.clone()));
             }
         }
+        found
+    }
+
+    /// The controls as the plan had them just before `t`, from the readings recorded then.
+    fn controls_before(&self, t: f64) -> Held {
+        // A mark's time is rounded to a tenth, the sample's to a hundredth.
+        let Some(s) = self.tracker.samples.iter().rev().find(|s| s.t <= t + 0.05) else {
+            return Held::default();
+        };
+        let on_auto = self.follow.as_ref().is_some_and(|f| {
+            matches!(f.plan_value(Channel::Heat, t, &self.tracker.event_times()), Some(StepValue::Auto(_)))
+        });
+        Held { heat: (!on_auto).then_some(s.heat), air: Some(s.air), drum: Some(s.drum) }
     }
 
     // ----- following -----
@@ -915,6 +976,7 @@ impl Session {
             units: Units::default(),
             events: self.tracker.events.clone(),
             automations_run: self.tracker.automations_run.clone(),
+            undone: self.undone.clone(),
             samples: self.tracker.samples.clone(),
             notes: self.notes.clone(),
         }
@@ -938,6 +1000,7 @@ impl Session {
         self.profile = None;
         self.follow = None;
         self.follow_log = roast.follow.unwrap_or_default();
+        self.undone = roast.undone;
         self.charge_detected = roast.charge_detected;
         self.pre_charge = roast.pre_charge;
         self.drift = None;
@@ -963,6 +1026,7 @@ impl Session {
         self.setup.green_weight_g = self.settings.batch_g;
         self.follow = None;
         self.follow_log = FollowLog::default();
+        self.undone.clear();
         self.charge_detected = None;
         self.unproven = None;
         self.pre_charge = None;
@@ -1016,7 +1080,7 @@ impl Session {
                 Phase::Roasting => Some(self.upcoming()),
                 Phase::Cooling => None,
             },
-            can_undo: self.phase == Phase::Roasting && events.iter().any(|e| !e.auto && e.kind != EventType::Charge),
+            can_undo: self.phase == Phase::Roasting && events.iter().any(Event::can_undo),
             events,
             setup: self.setup.clone(),
             preheat: self.preheat_view(now),
@@ -1063,7 +1127,8 @@ impl Session {
             return None;
         }
         let f = self.follow.as_ref()?;
-        let (drop, fc) = (f.profile.point(Role::Drop)?, f.profile.point(Role::FcStart)?);
+        let (drop, fc, dry) =
+            (f.profile.point(Role::Drop)?, f.profile.point(Role::FcStart)?, f.profile.point(Role::DryEnd)?);
         let happened = self.tracker.event_times();
         let controls = PLANNED
             .iter()
@@ -1074,7 +1139,7 @@ impl Session {
                     ControlMode::Paused
                 } else if self.safety_holds(channel) {
                     ControlMode::Safety
-                } else if matches!(f.plan_value(channel, t, &happened), Some(StepValue::Auto(_))) {
+                } else if matches!(f.wanted(channel, t, &happened), Some(StepValue::Auto(_))) {
                     ControlMode::Auto
                 } else {
                     ControlMode::Plan
@@ -1096,8 +1161,11 @@ impl Session {
                 t: drop.t,
                 bt: drop.bt,
             },
+            dry_t: dry.t,
+            dry_bt: dry.bt,
             fc_t: fc.t,
             fc_bt: fc.bt,
+            waiting: f.waiting.iter().map(|(kind, _)| *kind).collect(),
             drift: self.drift,
         })
     }
@@ -1204,6 +1272,7 @@ impl Session {
         self.roasted_weight_g = None;
         self.notes = String::new();
         self.follow_log = FollowLog::default();
+        self.undone.clear();
         if since.is_empty() {
             if let Some((bt, et)) = self.live {
                 self.push_sample(0.0, bt, et);
@@ -1303,7 +1372,7 @@ impl Session {
             if !follow.drives(channel) || held.contains(&channel) {
                 continue;
             }
-            let (channel, value) = match follow.plan_value(channel, t, &happened) {
+            let (channel, value) = match follow.wanted(channel, t, &happened) {
                 Some(StepValue::Percent(v)) => {
                     let limit = if channel == Channel::Heat { follow.profile.follow.max_heat } else { 100.0 };
                     if channel == follow.auto.channel() {
@@ -1356,10 +1425,20 @@ impl Session {
         };
         let has = |k| self.tracker.event(k).is_some();
         let mut reached = Vec::new();
-        if turned && bt >= dry.bt && !has(EventType::DryEnd) && !has(EventType::FcStart) {
+        if turned
+            && bt >= dry.bt
+            && !has(EventType::DryEnd)
+            && !has(EventType::FcStart)
+            && !follow.blocks(EventType::DryEnd)
+        {
             reached.push((EventType::DryEnd, false));
         }
-        if turned && bt >= fc.bt && !has(EventType::FcStart) && !has(EventType::ScStart) {
+        if turned
+            && bt >= fc.bt
+            && !has(EventType::FcStart)
+            && !has(EventType::ScStart)
+            && !follow.blocks(EventType::FcStart)
+        {
             reached.push((EventType::FcStart, true));
         }
         for (kind, estimated) in reached {
@@ -1514,6 +1593,14 @@ impl Session {
     /// A stage the user marked.
     fn add_stage(&mut self, kind: EventType, t: f64, bt: Option<f64>, scope: Scope, out: &mut Vec<Effect>) {
         self.tracker.add_event(Event { kind, t, bt, auto: false, estimated: false });
+        if let Some(follow) = self.follow.as_mut() {
+            for over in follow.marked(kind) {
+                let open = self.undone.iter_mut().rev().find(|u| u.event.kind == over && u.released_at.is_none());
+                if let Some(undone) = open {
+                    undone.released_at = Some(t);
+                }
+            }
+        }
         out.push(Effect::Notice(Notice::Marked { event: kind, t, bt, auto: false, estimated: false }));
         self.evaluate(scope, Some(kind), t, out);
     }

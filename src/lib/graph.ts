@@ -2,7 +2,7 @@
 import type { Event } from "../ipc/bindings/Event";
 import type { EventType } from "../ipc/bindings/EventType";
 import type { Phases } from "../ipc/bindings/Phases";
-import { EVENTS, clock, roastStage } from "./format";
+import { EVENTS, clock, elapsed, roastStage, sharePct } from "./format";
 
 /** The cursor jumps to an event this close. */
 export const SNAP_S = 6;
@@ -56,8 +56,8 @@ export function describe(cursor: Cursor, events: Event[], phases: Phases): { tit
   const title = EVENTS[event.type] + how;
   if (event.type === "charge") return { title, context: "Roast starts" };
   if (event.type === "drop") {
-    const developed = phases.development == null ? "" : ` · development ${clock(phases.development)} · DTR ${Math.round((phases.dtr ?? 0) * 100)}%`;
-    return { title, context: `Total ${clock(phases.total)}${developed}` };
+    const developed = phases.development == null ? "" : ` · development ${elapsed(phases.development)} · DTR ${sharePct(phases.developmentShare, 1)}`;
+    return { title, context: `Total ${elapsed(phases.total)}${developed}` };
   }
   return { title, context: into + dtr };
 }
