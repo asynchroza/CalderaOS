@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { ViewActive } from "../lib/view";
 import { EVENTS, clock, roastStage, temp } from "../lib/format";
 import { Automations } from "../screens/Automations";
+import { Help } from "../screens/Help";
 import { History } from "../screens/History";
 import { Roast } from "../screens/Roast";
 import { Settings } from "../screens/Settings";
@@ -16,6 +17,7 @@ const TABS = [
   { path: "/automations", name: "Automations", view: Automations },
   { path: "/history", name: "History", view: History },
   { path: "/settings", name: "Settings", view: Settings },
+  { path: "/help", name: "Help", view: Help },
 ];
 
 /**
@@ -48,7 +50,7 @@ function LivePill({ away }: { away: boolean }) {
             {s.phase === "preheating" && (
               <>
                 <span>Preheating</span>
-                <span className="muted">{temp(s.bt, unit, 0)} → {temp(settings.preheat.target, unit, 0)}</span>
+                <span className="muted">{temp(s.bt, unit, 0)} → {temp(s.preheat?.target ?? settings.preheat.target, unit, 0)}</span>
               </>
             )}
             {s.phase === "roasting" && (
@@ -115,7 +117,7 @@ export function Shell() {
     if (!known) navigate("/", { replace: true });
   }, [known, navigate]);
 
-  // Ctrl/⌘ + 1–4, from anywhere.
+  // Ctrl/⌘ + 1–5, from anywhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;

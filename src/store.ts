@@ -7,6 +7,7 @@ import type { Intent } from "./ipc/bindings/Intent";
 import type { Library } from "./ipc/bindings/Library";
 import type { Sample } from "./ipc/bindings/Sample";
 import { noticeText } from "./lib/notices";
+import { dropAlert } from "./lib/sound";
 import { spokenConnection, spokenNotice, type SpeechValues, type Spoken } from "./lib/speech";
 
 const TOAST_MS = 3500;
@@ -22,9 +23,17 @@ interface Store {
   library: Library | null;
   samples: Sample[];
   toasts: Toast[];
+  /** The profile editor, while it is open on the Automations tab. */
+  editing: EditorRequest | null;
   apply: (event: AppEvent) => void;
   toast: (text: string, danger?: boolean) => void;
   dismiss: (id: number) => void;
+}
+
+/** What the editor was opened on: a saved profile, a past roast, or nothing. */
+export interface EditorRequest {
+  profileId?: string;
+  roastId?: string;
 }
 
 let nextToast = 1;
@@ -47,6 +56,7 @@ export const useStore = create<Store>((set, get) => ({
   library: null,
   samples: [],
   toasts: [],
+  editing: null,
   apply: (event) => {
     switch (event.type) {
       case "state": {
@@ -72,6 +82,7 @@ export const useStore = create<Store>((set, get) => ({
       case "notice": {
         const settings = get().library?.settings;
         const unit = settings?.unit ?? "C";
+        if (event.data.kind === "drop_due") dropAlert();
         const toast = noticeText(event.data, unit);
         if (toast) get().toast(toast.text, toast.danger);
         if (settings) announce(spokenNotice(event.data, settings.speech, unit, speechValues(get().state)), settings.speech.voice);

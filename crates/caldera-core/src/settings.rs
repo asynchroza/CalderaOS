@@ -37,6 +37,8 @@ pub enum Cue {
     FirstCrack,
     SecondCrack,
     Drop,
+    /// The profile says it is time to drop.
+    DropDue,
     PreheatReady,
     PreheatStopped,
     Automation,

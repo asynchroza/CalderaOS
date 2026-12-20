@@ -31,7 +31,7 @@ describe("Shared header and tabs", () => {
       expect(view.container.querySelectorAll("header")).toHaveLength(1);
     }
     expect(header.textContent).toContain("Kaleido M2 Lite");
-    expect(header.querySelectorAll("a")).toHaveLength(4);
+    expect(header.querySelectorAll("a")).toHaveLength(5);
   });
 
   it("keeps a tab loaded, with what was typed in it", async () => {

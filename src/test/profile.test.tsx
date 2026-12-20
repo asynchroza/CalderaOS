@@ -1,0 +1,197 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it } from "vitest";
+import type { FollowMode } from "../ipc/bindings/FollowMode";
+import type { Profile } from "../ipc/bindings/Profile";
+import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
+import { noticeText } from "../lib/notices";
+import { insertPoint, movePoint, newProfile, nextStep, ordered } from "../lib/profile";
+import { Automations } from "../screens/Automations";
+import { Roast } from "../screens/Roast";
+import { useStore } from "../store";
+import { appState, arrange, calls, intents, library } from "./fixtures";
+
+const show = (screenElement: React.ReactNode) => render(<MemoryRouter>{screenElement}</MemoryRouter>);
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+const profile: Profile = { ...newProfile("kaleido-m2-lite"), id: "p_1", name: "Ethiopia light" };
+const preview: ProfilePreview = {
+  curve: [{ t: 0, bt: 200 }, { t: 70, bt: 92 }, { t: 585, bt: 208 }],
+  ror: [{ t: 100, v: 12 }],
+  tpT: 70, dryT: 270, fcT: 480, fcBt: 196, dropT: 585, dropBt: 208, dtr: 0.18,
+  lanes: {
+    heat: [{ from: 0, to: 120, start: 100, end: 100 }, { from: 120, to: 585, start: null, end: null }],
+    air: [{ from: 0, to: 585, start: 30, end: 30 }],
+    drum: [{ from: 0, to: 585, start: 70, end: 70 }],
+  },
+};
+const withProfile = { ...library, profiles: [profile] };
+const answers = { profile_preview: preview };
+
+const follow = {
+  mode: "following" as FollowMode,
+  profileId: "p_1",
+  name: "Ethiopia light",
+  toleranceC: 3,
+  deviation: -0.9,
+  controls: [
+    { channel: "heat" as const, mode: "auto" as const },
+    { channel: "air" as const, mode: "paused" as const },
+    { channel: "drum" as const, mode: "plan" as const },
+  ],
+  drop: { due: null, remainingS: 225, progress: 0.6, t: 585, bt: 208 },
+  fcT: 480,
+  fcBt: 196,
+};
+const roasting = (extra: Partial<typeof follow> = {}, events: any[] = []) =>
+  appState({
+    phase: "roasting",
+    t: 360,
+    bt: 171,
+    events,
+    nextStage: "fc_start",
+    controls: { heat: 82, air: 48, drum: 55, target: 230, cooling: 0 },
+    setup: { profileId: "p_1", referenceRoastId: null, coffee: "", greenWeightG: 150, follow: true },
+    follow: { ...follow, ...extra },
+  });
+
+describe("editing rules", () => {
+  const points = profile.curve!.points;
+
+  it("keeps points in order, apart and in range", () => {
+    expect(movePoint(points, 2, 0, 999)[2]).toMatchObject({ t: 85, bt: 260 });
+    expect(movePoint(points, 2, 2000, 0)[2]).toMatchObject({ t: 465, bt: 60 });
+    expect(movePoint(points, 0, 50, 205)[0]).toMatchObject({ t: 0, bt: 205 });
+    expect(movePoint(points, 4, 2000, 208)[4].t).toBe(900);
+  });
+
+  it("adds a point only where there is room", () => {
+    expect(insertPoint(points, 530, 201)?.index).toBe(4);
+    expect(insertPoint(points, 485, 197)).toBeNull();
+    expect(insertPoint(points, 700, 210)).toBeNull();
+  });
+
+  it("orders steps by when they happen, and adds one that changes nothing", () => {
+    const steps = [...profile.plan!.air].reverse();
+    expect(ordered(steps, points).map((s) => s.t)).toEqual([0, 270, 480, 540]);
+    expect(nextStep(profile.plan!.air, points)).toEqual({ at: { type: "time", t: 570 }, value: 75, transition: "hold" });
+  });
+});
+
+describe("Profile editor", () => {
+  const open = async () => {
+    arrange(appState(), withProfile, { ...answers, save_profile: profile });
+    useStore.setState({ editing: { profileId: "p_1" } });
+    show(<Automations />);
+    await waitFor(() => expect(screen.getByRole("img", { name: /Target bean curve/ })).toBeTruthy());
+  };
+  const saved = () => calls("save_profile")[0].profile as Profile;
+
+  it("shows the summary and saves edits to the plan and the curve", async () => {
+    await open();
+    expect(document.querySelector(".pe-summary")!.textContent).toBe("Total 9:45DTR 18%Drop 208°");
+    click("Raise First crack time");
+    click("Lower Air step 1 value");
+    click("Heat step 2 ramp");
+    click("± 5°");
+    click("Save profile");
+    expect(saved().curve!.points[3].t).toBe(485);
+    expect(saved().plan!.air[0].value).toBe(25);
+    expect(saved().plan!.heat[1].transition).toBe("hold");
+    expect(saved().follow.toleranceC).toBe(5);
+    await waitFor(() => expect(useStore.getState().editing).toBeNull());
+  });
+
+  it("switches Heat to Auto and back, and keeps one step in every plan", async () => {
+    await open();
+    const heat = within(screen.getByRole("region", { name: "Heat plan" }));
+    fireEvent.click(heat.getByRole("button", { name: "Auto" }));
+    for (const n of [4, 3, 2]) click(`Remove Heat step ${n}`);
+    expect((screen.getByRole("button", { name: "Remove Heat step 1" }) as HTMLButtonElement).disabled).toBe(true);
+    click("Save profile");
+    expect(saved().plan!.heat).toEqual([{ at: { type: "time", t: 0 }, value: 100, transition: "hold" }]);
+  });
+
+  it("keeps the plans when a template replaces the curve", async () => {
+    await open();
+    click("Espresso");
+    click("Save profile");
+    expect(saved().curve!.points[4]).toEqual({ role: "drop", t: 690, bt: 218 });
+    expect(saved().plan).toEqual(profile.plan);
+  });
+
+  it("asks before throwing changes away", async () => {
+    await open();
+    click("Raise Charge temperature");
+    click("Cancel");
+    expect(screen.getByText("Discard your changes?")).toBeTruthy();
+    expect(useStore.getState().editing).not.toBeNull();
+  });
+});
+
+describe("Roasting with a profile", () => {
+  it("waits for charge and can drop back to an ordinary roast", () => {
+    const state = appState({
+      phase: "preheating",
+      bt: 199.7,
+      preheat: { ready: true, etaS: null, progress: 1, target: 200 },
+      setup: { profileId: "p_1", referenceRoastId: null, coffee: "", greenWeightG: 150, follow: true },
+      armed: { profileId: "p_1", name: "Ethiopia light", chargeBt: 200, toleranceC: 3, detect: true, autoDetect: true },
+    });
+    arrange(state, withProfile, answers);
+    show(<Roast />);
+    expect(screen.getByText("Waiting for charge")).toBeTruthy();
+    expect(screen.getByText("Detected automatically")).toBeTruthy();
+    click(/^Charge now/);
+    click("Roast without following");
+    expect(intents()).toEqual([{ type: "charge" }, { type: "set_setup", setup: { ...state.session.setup, follow: false } }]);
+  });
+
+  it("shows what the plan is doing and lets each control be taken or given back", () => {
+    arrange(roasting(), withProfile, answers);
+    show(<Roast />);
+    expect(screen.getByText(/Following Ethiopia light/)).toBeTruthy();
+    expect(screen.getByText("−0.9°")).toBeTruthy();
+    expect(screen.getByText("Drop in 3:45")).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Heat" })).getByText("Auto")).toBeTruthy();
+    click("Raise Heat");
+    click("Follow again: Air");
+    click(/^First crack/);
+    click("Take over");
+    expect(intents()).toEqual([
+      { type: "set_control", channel: "heat", value: 85 },
+      { type: "resume_control", channel: "air" },
+      { type: "first_crack" },
+      { type: "take_over" },
+    ]);
+  });
+
+  it("hands back after Take over, and turns the drop card over when it is due", () => {
+    const events = [{ type: "fc_start", t: 471, bt: 196, auto: true, estimated: true }];
+    arrange(roasting({ mode: "manual", drop: { ...follow.drop, due: "bean" as never } }, events), withProfile, answers);
+    show(<Roast />);
+    expect(screen.getByText("First crack · estimated 7:51")).toBeTruthy();
+    expect(screen.getByText("Bean reached the drop temperature")).toBeTruthy();
+    click("Follow profile again");
+    expect(intents()).toEqual([{ type: "follow_again" }]);
+  });
+
+  it("drops the First crack card once it has been tapped", () => {
+    arrange(roasting({}, [{ type: "fc_start", t: 471, bt: 196 }]), withProfile, answers);
+    show(<Roast />);
+    expect(screen.queryByRole("region", { name: "First crack" })).toBeNull();
+  });
+
+  it("draws the profile under the live curves", async () => {
+    arrange(roasting(), withProfile, answers);
+    const view = show(<Roast />);
+    await act(async () => {});
+    expect(view.container.querySelector("[data-profile] [data-series=band]")).toBeTruthy();
+  });
+
+  it("words the new notices", () => {
+    expect(noticeText({ kind: "follow_started", profile: "Guji", detected: true }, "C")?.text).toBe("Charge detected · following Guji");
+    expect(noticeText({ kind: "control_paused", channel: "air" }, "C")?.text).toBe("Air paused · the rest keeps following");
+    expect(noticeText({ kind: "drop_due", t: 590, bt: 208.1, reason: "bean" }, "C")?.text).toBe("Drop now · bean at 208.1°");
+  });
+});

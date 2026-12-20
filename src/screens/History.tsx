@@ -6,7 +6,6 @@ import * as api from "../ipc/api";
 import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import { RoastChart } from "../components/RoastChart";
-import { Dialog } from "../components/ui";
 import { EVENTS, batchNumber, clock, longDate, loss, percent, shortDate, temp, timeOfDay } from "../lib/format";
 import { attempt, send, useStore } from "../store";
 
@@ -18,7 +17,6 @@ export function History() {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<RoastDetail | null>(null);
   const [notes, setNotes] = useState("");
-  const [profileName, setProfileName] = useState<string | null>(null);
 
   const unit = library.settings.unit;
   const profileOf = (id: string | null) => library.profiles.find((p) => p.id === id)?.name ?? "No profile";
@@ -55,6 +53,14 @@ export function History() {
     const pdf = () => import("../lib/pdf").then((m) => m.roastPdf(detail, library)).then((bytes) => api.writePdf(path, Array.from(bytes)));
     const work = kind === "pdf" ? pdf() : api.exportRoast(roast.id, kind, path);
     void attempt(work.then(() => toast(`Saved ${path.split(/[\\/]/).pop()}`)));
+  };
+
+  /** Opens the editor on this roast's curve and controls, to check before saving. */
+  const saveAsProfile = () => {
+    if (!roast) return;
+    if (useStore.getState().editing) toast("Finish the profile you're editing first");
+    else useStore.setState({ editing: { roastId: roast.id } });
+    navigate("/automations");
   };
 
   const tp = roast?.events.find((e) => e.type === "tp");
@@ -133,7 +139,7 @@ export function History() {
               <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>Events</div>
               {roast.events.map((e) => (
                 <div key={e.type} className="wrap-row small muted" style={{ minHeight: 24 }}>
-                  <span>{EVENTS[e.type]}{e.auto ? " (auto)" : ""} {clock(e.t)} · {temp(e.bt, unit)}</span>
+                  <span>{EVENTS[e.type]}{e.estimated ? " (est.)" : e.auto ? " (auto)" : ""} {clock(e.t)} · {temp(e.bt, unit)}</span>
                   {e.type === "tp" && (
                     <>
                       <button type="button" className="chip" aria-label="Move turning point 1 second earlier" onClick={() => moveTp(-1)}>−1 s</button>
@@ -153,7 +159,7 @@ export function History() {
               <button type="button" className="btn on-s2" onClick={() => void exportFile("csv")}>Log file</button>
             </div>
             <div className="row">
-              <button type="button" className="btn on-s2" style={{ flex: 1, height: 44 }} onClick={() => setProfileName(roast.coffee || "New profile")}>Save as profile</button>
+              <button type="button" className="btn on-s2" style={{ flex: 1, height: 44 }} onClick={saveAsProfile}>Save as profile</button>
               <button
                 type="button"
                 className="btn on-s2"
@@ -174,24 +180,6 @@ export function History() {
         )}
       </div>
 
-      {profileName !== null && roast && (
-        <Dialog title="Save as profile" onClose={() => setProfileName(null)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const name = profileName.trim() || "New profile";
-              setProfileName(null);
-              void attempt(api.createProfile(roast.id, name)).then((p) => p && toast(`Profile “${p.name}” saved`));
-            }}
-          >
-            <label className="field">Name<input className="input" value={profileName} onChange={(e) => setProfileName(e.target.value)} /></label>
-            <div className="row" style={{ justifyContent: "flex-end", marginTop: 16 }}>
-              <button type="button" className="btn-ghost" onClick={() => setProfileName(null)}>Cancel</button>
-              <button type="submit" className="btn on-s2">Save profile</button>
-            </div>
-          </form>
-        </Dialog>
-      )}
     </div>
   );
 }

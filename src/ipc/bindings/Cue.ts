@@ -3,4 +3,4 @@
 /**
  * Something that can be announced out loud.
  */
-export type Cue = "charge" | "turning_point" | "dry_end" | "first_crack" | "second_crack" | "drop" | "preheat_ready" | "preheat_stopped" | "automation" | "alert" | "disconnected" | "reconnected" | "write_failed";
+export type Cue = "charge" | "turning_point" | "dry_end" | "first_crack" | "second_crack" | "drop" | "drop_due" | "preheat_ready" | "preheat_stopped" | "automation" | "alert" | "disconnected" | "reconnected" | "write_failed";

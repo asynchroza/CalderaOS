@@ -216,6 +216,11 @@ impl Engine {
         self.state.get(rule_id).and_then(|s| s.fired_at)
     }
 
+    /// Fired, and its condition has not yet moved back far enough to fire again.
+    pub fn is_latched(&self, rule_id: &str) -> bool {
+        self.state.get(rule_id).is_some_and(|s| s.latched)
+    }
+
     /// As if the rule had never run.
     pub fn forget(&mut self, rule_id: &str) {
         self.state.remove(rule_id);

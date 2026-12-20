@@ -1,7 +1,8 @@
 //! The whole roast flow through the real threads, against the simulated roaster.
 
 use caldera_app::*;
-use caldera_core::model::{Channel, EventType, LinkKind};
+use caldera_core::model::{Channel, ChargeSource, EventType, LinkKind};
+use caldera_core::profile::Profile;
 use caldera_core::rules::{Action, Repeat, Rule, Trigger};
 use caldera_core::session::{Notice, Phase};
 use caldera_core::settings::{MachineConfig, Settings};
@@ -92,6 +93,42 @@ fn preheat_charge_mark_drop_save() {
     wait(&app, "a control change after saving", |s| {
         s.connection == ConnectionState::Connected && s.session.controls.drum == 35.0
     });
+}
+
+#[test]
+fn a_saved_profile_is_followed_from_the_moment_the_beans_go_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _events) = start(dir.path());
+    connect(&app);
+
+    let json = include_str!("../../caldera-core/tests/fixtures/ethiopia_light.json");
+    let mut profile: Profile = serde_json::from_str(json).unwrap();
+    profile.id = String::new();
+    let saved = app.call(move |a| a.save_profile(profile)).unwrap().unwrap();
+    let file = std::fs::read_to_string(dir.path().join("profiles").join(format!("{}.json", saved.id))).unwrap();
+    assert_eq!(serde_json::from_str::<Profile>(&file).unwrap(), saved);
+
+    let mut setup = app.call(|a| a.snapshot().state.session.setup).unwrap();
+    setup.profile_id = Some(saved.id.clone());
+    send(&app, Intent::SetSetup { setup });
+    send(&app, Intent::TogglePreheat);
+    wait(&app, "a hot drum", |s| s.session.bt.is_some_and(|bt| bt > 190.0));
+    send(&app, Intent::SimulateBeans);
+    wait(&app, "charge", |s| s.session.phase == Phase::Roasting);
+    let state = wait(&app, "the drum plan", |s| s.session.controls.drum < 70.0);
+    assert!(state.session.follow.is_some());
+    send(&app, Intent::Drop);
+    send(&app, Intent::Save);
+    wait(&app, "idle", |s| s.session.phase == Phase::Idle && s.batch == 2);
+
+    let id = app.call(|a| a.snapshot().library.roasts[0].id.clone()).unwrap();
+    let roast = app.call(move |a| a.roast_detail(&id)).unwrap().unwrap().roast;
+    assert_eq!(roast.profile_id, Some(saved.id));
+    assert_eq!(roast.charge_detected, Some(ChargeSource::Auto));
+    assert!(roast.follow.is_some_and(|f| !f.segments.is_empty()));
+    let copy = app.call(move |a| a.profile_from_roast(&roast.id));
+    // Dropped seconds after charge, so there is no curve to copy.
+    assert!(copy.unwrap().is_err());
 }
 
 #[test]
@@ -213,6 +250,7 @@ fn export_typescript_bindings() {
     RoastDetail::export_all_to(dir).unwrap();
     PreviewResult::export_all_to(dir).unwrap();
     ExportKind::export_all_to(dir).unwrap();
+    caldera_core::profile::ProfilePreview::export_all_to(dir).unwrap();
     caldera_core::quick::Setting::export_all_to(dir).unwrap();
     caldera_bluetooth::Device::export_all_to(dir).unwrap();
 }

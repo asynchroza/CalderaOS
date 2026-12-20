@@ -30,8 +30,11 @@ impl Tracker {
         self.events.iter().find(|e| e.kind == kind)
     }
 
-    pub fn last_manual(&self) -> EventType {
-        self.events.iter().rev().find(|e| !e.auto).map_or(EventType::Charge, |e| e.kind)
+    /// The latest stage reached, which decides what the next-stage button marks. An estimate
+    /// does not count, so that the button can still record the real thing.
+    pub fn last_stage(&self) -> EventType {
+        let reached = self.events.iter().rev().find(|e| !e.estimated && e.kind != EventType::Tp);
+        reached.map_or(EventType::Charge, |e| e.kind)
     }
 
     pub fn event_times(&self) -> HashMap<EventType, f64> {
@@ -97,6 +100,7 @@ impl Tracker {
                 rule_id: f.rule.id.clone(),
                 t: f.t,
                 actions: f.rule.actions.clone(),
+                skipped: None,
             }));
         }
         firings

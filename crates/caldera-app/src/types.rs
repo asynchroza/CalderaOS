@@ -73,18 +73,46 @@ pub enum Intent {
     Charge,
     Drop,
     Undo,
-    SetControl { channel: Channel, value: f64 },
-    Quick { command: String },
+    SetControl {
+        channel: Channel,
+        value: f64,
+    },
+    Quick {
+        command: String,
+    },
     CoolDown,
-    SetSetup { setup: Setup },
-    SetRoastedWeight { grams: Option<f64> },
-    SetNotes { notes: String },
+    FirstCrack,
+    TakeOver,
+    FollowAgain,
+    ResumeControl {
+        channel: Channel,
+    },
+    /// Simulated roaster only: beans go in without pressing Charge.
+    SimulateBeans,
+    SetSetup {
+        setup: Setup,
+    },
+    SetRoastedWeight {
+        grams: Option<f64>,
+    },
+    SetNotes {
+        notes: String,
+    },
     Save,
     Discard,
-    ToggleRule { id: String, enabled: bool },
-    Recover { accept: bool },
-    RoastAgain { id: String },
-    Connect { machine: MachineConfig },
+    ToggleRule {
+        id: String,
+        enabled: bool,
+    },
+    Recover {
+        accept: bool,
+    },
+    RoastAgain {
+        id: String,
+    },
+    Connect {
+        machine: MachineConfig,
+    },
     Reconnect,
     ForgetMachine,
 }

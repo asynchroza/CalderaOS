@@ -4,7 +4,7 @@ import type { Channel } from "../../ipc/bindings/Channel";
 import type { Library } from "../../ipc/bindings/Library";
 import type { Setup } from "../../ipc/bindings/Setup";
 import { CommitInput, Confirm, ControlRow } from "../../components/ui";
-import { CHANNELS, EVENTS, controlNumber, controlUnit, isSwitch, loss } from "../../lib/format";
+import { CHANNELS, EVENTS, clock, controlNumber, controlUnit, isSwitch, loss, rateToUnit, temp } from "../../lib/format";
 import { send } from "../../store";
 
 export function machineControls(library: Library, state: AppState) {
@@ -61,6 +61,116 @@ interface Props {
   onPreheatSettings: (anchor: HTMLElement) => void;
 }
 
+/** What charge will set going, shown while a followable profile is selected. */
+function WillFollow({ state, library, onProfile }: Pick<Props, "state" | "library" | "onProfile">) {
+  const s = state.session;
+  const armed = s.armed!;
+  const at = temp(armed.chargeBt, library.settings.unit, 0);
+  const preheat = s.phase !== "preheating" ? `Not started · ${at}` : s.preheat?.ready ? `At ${at} · ready` : `Heating to ${at}`;
+  return (
+    <section className="card-sm follow-card" aria-label="Profile to follow">
+      <div className="xs muted">Will follow</div>
+      <div className="h3">{armed.name}</div>
+      <div className="between small"><span className="muted">Preheat</span><b style={{ color: s.preheat?.ready ? "var(--on)" : undefined }}>{preheat}</b></div>
+      <div className="between small"><span className="muted">Charge</span><b>{armed.autoDetect ? "Detected automatically" : "Press Charge"}</b></div>
+      <button type="button" className="small muted" style={{ alignSelf: "flex-start", textDecoration: "underline", padding: "6px 0" }} onClick={(e) => onProfile(e.currentTarget)}>Change profile</button>
+    </section>
+  );
+}
+
+const TAGS = { auto: "Auto", plan: "Plan", manual: "Manual", safety: "Safety", paused: "Follow again" } as const;
+
+function FollowRow({ state, library, channel, mode }: { state: AppState; library: Library; channel: Channel; mode: keyof typeof TAGS }) {
+  const control = machineControls(library, state).find(({ spec }) => spec.channel === channel);
+  if (!control) return null;
+  const { spec, value } = control;
+  const name = CHANNELS[channel];
+  const step = (d: 1 | -1) => {
+    // Auto moves in whole percent; land back on the control's own steps.
+    const next = Math.max(spec.min, Math.min(spec.max, (Math.round(value / spec.step) + d) * spec.step));
+    void send({ type: "set_control", channel, value: next });
+  };
+  return (
+    <div className="crow" role="group" aria-label={name}>
+      <span className="lbl">{name}</span>
+      <span className="val"><span className="num">{Math.round(value)}</span><span className="unit">{controlUnit(channel)}</span></span>
+      <button type="button" className="s" aria-label={`Lower ${name}`} onClick={() => step(-1)}>−</button>
+      <button type="button" className="s" aria-label={`Raise ${name}`} onClick={() => step(1)}>+</button>
+      {mode === "paused" ? (
+        <button type="button" className="tag" aria-label={`Follow again: ${name}`} onClick={() => void send({ type: "resume_control", channel })}>{TAGS.paused}</button>
+      ) : (
+        <span className="tag" style={{ color: mode === "auto" ? "var(--prof)" : mode === "safety" ? "var(--danger)" : undefined }}>{TAGS[mode]}</span>
+      )}
+    </div>
+  );
+}
+
+function Following({ state, library }: Props) {
+  const s = state.session;
+  const follow = s.follow!;
+  const unit = library.settings.unit;
+  const on = follow.mode === "following";
+  const fc = s.events.find((e) => e.type === "fc_start");
+  const { drop } = follow;
+  const due = drop.due !== null;
+
+  return (
+    <>
+      <section className={on ? "card-sm follow-card on" : "card-sm follow-card"} aria-label="Following">
+        <div className="row" style={{ alignItems: "center" }}>
+          <span className="dot" style={{ width: 9, height: 9, background: on ? "var(--prof)" : "var(--mu)" }} />
+          <span className="h3">{on ? "Following profile" : "You are in control"}</span>
+        </div>
+        <div className="small muted" style={{ lineHeight: 1.45 }}>
+          {on
+            ? `CalderaOS runs the plan: Heat keeps the bean curve within ± ${Math.round(rateToUnit(follow.toleranceC, unit))}° when it's on Auto; Air and Drum follow their steps.`
+            : "Following is paused. The profile stays on the graph so you can steer by eye."}
+        </div>
+        {on ? (
+          <button type="button" className="btn on-s2" onClick={() => void send({ type: "take_over" })}>Take over</button>
+        ) : (
+          <button type="button" className="btn" style={{ background: "var(--cta)", color: "var(--oncta)" }} onClick={() => void send({ type: "follow_again" })}>Follow profile again</button>
+        )}
+      </section>
+
+      {(!fc || fc.estimated) && (
+        <section className="card-sm follow-card" aria-label="First crack">
+          <div className="between xs muted">
+            <span>{fc ? `First crack · estimated ${clock(fc.t)}` : "Next"}</span>
+            <span>{fc ? "tap if you heard it" : `expected ~${clock(follow.fcT)} · ${temp(follow.fcBt, unit, 0)}`}</span>
+          </div>
+          <button type="button" className="btn-cta" style={{ height: 56, fontSize: 17 }} onClick={() => void send({ type: "first_crack" })}>
+            First crack{s.nextStage === "fc_start" && <kbd>Space</kbd>}
+          </button>
+          <div className="xs muted" style={{ textAlign: "center" }}>Optional. Tap when you hear it for an exact DTR.</div>
+        </section>
+      )}
+
+      <section className={due ? "card-sm follow-card due" : "card-sm follow-card"} aria-label="Drop">
+        <div className="between">
+          <b>{due ? "Drop now" : `Drop in ${clock(drop.remainingS)}`}</b>
+          <span className="xs" style={{ opacity: 0.75 }}>at {clock(drop.t)} · {temp(drop.bt, unit, 0)}</span>
+        </div>
+        <div className="track"><span style={{ width: `${Math.round((due ? 1 : drop.progress) * 100)}%` }} /></div>
+        <div className="row" style={{ alignItems: "center" }}>
+          <span className="xs grow" style={{ opacity: 0.75 }}>
+            {drop.due === "bean" ? "Bean reached the drop temperature" : drop.due === "time" ? "The profile's drop time has passed" : drop.remainingS <= 30 ? "Get ready…" : "An alert counts down the last 30 s"}
+          </span>
+          <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} onClick={() => void send({ type: "drop" })}>Drop now<kbd>D</kbd></button>
+        </div>
+      </section>
+
+      {follow.controls.map((c) => <FollowRow key={c.channel} state={state} library={library} channel={c.channel} mode={c.mode} />)}
+      <CoolingFan state={state} library={library} />
+      <div className="row">
+        <button type="button" className="btn" style={{ flex: 1 }} onClick={() => void send({ type: "cool_down" })}>Cool down</button>
+        <button type="button" className="btn-ghost" style={{ flex: 1 }} disabled={!s.canUndo} onClick={() => void send({ type: "undo" })}>Undo</button>
+      </div>
+      {state.simulated && <span className="xs muted" style={{ textAlign: "center" }}>Simulated roaster: the temperatures do not respond to Heat.</span>}
+    </>
+  );
+}
+
 function BeforeCharge({ state, library, onProfile, onPreheatSettings }: Props) {
   const s = state.session;
   const preheating = s.phase === "preheating";
@@ -71,6 +181,7 @@ function BeforeCharge({ state, library, onProfile, onPreheatSettings }: Props) {
 
   return (
     <>
+      {s.armed && <WillFollow state={state} library={library} onProfile={onProfile} />}
       <div className="row">
         <button type="button" className="btn preheat-btn" aria-pressed={preheating} onClick={() => void send({ type: "toggle_preheat" })}>
           {preheating && <span className="preheat-fill" style={{ width: `${Math.round((s.preheat?.progress ?? 0) * 100)}%` }} />}
@@ -82,9 +193,19 @@ function BeforeCharge({ state, library, onProfile, onPreheatSettings }: Props) {
           </svg>
         </button>
       </div>
-      <button type="button" className="btn-cta" onClick={() => void send({ type: "charge" })}>Charge<kbd>Space</kbd></button>
-      <div className="xs muted" style={{ textAlign: "center", paddingBottom: 6 }}>You can charge at any time, preheated or not.</div>
+      <button type="button" className="btn-cta" onClick={() => void send({ type: "charge" })}>{s.armed ? "Charge now" : "Charge"}<kbd>Space</kbd></button>
+      {s.armed ? (
+        <button type="button" className="btn-ghost" onClick={() => set({ follow: false })}>Roast without following</button>
+      ) : (
+        <div className="xs muted" style={{ textAlign: "center", paddingBottom: 6 }}>You can charge at any time, preheated or not.</div>
+      )}
+      {!s.setup.follow && profile?.curve && (
+        <button type="button" className="btn" onClick={() => set({ follow: true })}>Follow {profile.name}</button>
+      )}
       <CoolingFan state={state} library={library} />
+      {state.simulated && s.armed?.detect && (
+        <button type="button" className="btn" onClick={() => void send({ type: "simulate_beans" })}>Beans in (simulator)</button>
+      )}
 
       <section className="card-sm" aria-label="Roast setup">
         <button type="button" className="link-row" onClick={(e) => onProfile(e.currentTarget)}>
@@ -125,8 +246,10 @@ function BeforeCharge({ state, library, onProfile, onPreheatSettings }: Props) {
   );
 }
 
-function Roasting({ state, library }: Props) {
+function Roasting(props: Props) {
+  const { state, library } = props;
   const s = state.session;
+  if (s.follow) return <Following {...props} />;
   return (
     <>
       <button type="button" className="btn-cta" onClick={() => void send({ type: "next_stage" })}>

@@ -19,6 +19,13 @@ Needs [Rust](https://rustup.rs), Node 24+, pnpm, and the
 
 Roasts are saved in `Documents/CalderaOS`. You can change this in Settings.
 
+## Profiles
+
+How to make and follow a roast profile, and why it behaves as it does:
+[docs/profiles.md](docs/profiles.md).
+
+Every guide in `docs/` is built into the app and searchable under **Help**.
+
 ## Contribute
 
 To add your roaster, see [docs/adding-a-machine.md](docs/adding-a-machine.md).

@@ -3,6 +3,7 @@
 use crate::*;
 use caldera_core::maths::{compute_ror, phases};
 use caldera_core::model::{Event, EventType};
+use caldera_core::profile::{self, Origin, ProfilePreview, PROFILE_FORMAT, PROFILE_VERSION};
 use caldera_core::quick;
 use caldera_core::rules::SET_SAFETY;
 use caldera_core::tracker::{preview, Preview};
@@ -25,9 +26,19 @@ impl App {
                 self.session.undo();
                 Vec::new()
             }
-            Intent::SetControl { channel, value } => self.session.set_control(channel, value),
-            Intent::Quick { command } => self.session.quick(&command),
-            Intent::CoolDown => self.session.cool_down(),
+            Intent::SetControl { channel, value } => self.session.set_control(now, channel, value),
+            Intent::Quick { command } => self.session.quick(now, &command),
+            Intent::CoolDown => self.session.cool_down(now),
+            Intent::FirstCrack => self.session.first_crack(now),
+            Intent::TakeOver => self.session.take_over(now),
+            Intent::FollowAgain => self.session.follow_again(now),
+            Intent::ResumeControl { channel } => self.session.resume_control(now, channel),
+            Intent::SimulateBeans => {
+                if let Some(sim) = &self.sim {
+                    sim.charge();
+                }
+                Vec::new()
+            }
             Intent::SetSetup { setup } => {
                 self.apply_setup(setup);
                 Vec::new()
@@ -64,6 +75,7 @@ impl App {
                     let mut setup = self.session.setup().clone();
                     setup.coffee = roast.coffee.clone();
                     setup.profile_id = roast.profile_id.clone();
+                    setup.follow = true;
                     self.apply_setup(setup);
                 }
                 Vec::new()
@@ -92,16 +104,7 @@ impl App {
             }
         };
         self.run(effects);
-        match (before, self.session.phase()) {
-            (Phase::Idle | Phase::Preheating, Phase::Roasting) => self.started_roast(),
-            (Phase::Roasting, Phase::Cooling) => {
-                if let Some(sim) = &self.sim {
-                    sim.drop_beans();
-                }
-                self.autosave();
-            }
-            _ => {}
-        }
+        self.follow_phase(before);
         self.emit_state();
         Ok(())
     }
@@ -162,32 +165,47 @@ impl App {
         self.save_rules(&set, rules)
     }
 
-    pub fn create_profile(&mut self, roast_id: &str, name: &str) -> Result<Profile, String> {
-        if !self.roasts.iter().any(|r| r.id == roast_id) {
-            return Err("That roast no longer exists".into());
-        }
+    /// Writes a profile, new or edited. An empty id makes a new one.
+    pub fn save_profile(&mut self, mut profile: Profile) -> Result<Profile, String> {
+        profile.name = profile.name.trim().to_string();
+        profile.format = PROFILE_FORMAT.into();
+        profile.version = PROFILE_VERSION;
+        profile.validate()?;
         let now = chrono::Local::now();
-        let profile = Profile {
-            id: format!("p_{}", now.timestamp_millis()),
-            name: name.trim().to_string(),
-            reference_roast_id: roast_id.to_string(),
-            created_at: now.to_rfc3339(),
-        };
+        if profile.id.is_empty() {
+            profile.id = format!("p_{}", now.timestamp_millis());
+            profile.created_at = now.to_rfc3339();
+        }
         self.store.save_profile(&profile).map_err(io_err("save the profile"))?;
-        self.profiles.push(profile.clone());
-        self.emit_library();
-        Ok(profile)
-    }
-
-    pub fn update_profile(&mut self, profile: Profile) -> Result<(), String> {
-        let slot = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("That profile no longer exists")?;
-        self.store.save_profile(&profile).map_err(io_err("save the profile"))?;
-        *slot = profile;
+        match self.profiles.iter_mut().find(|p| p.id == profile.id) {
+            Some(slot) => *slot = profile.clone(),
+            None => self.profiles.push(profile.clone()),
+        }
         let setup = self.session.setup().clone();
         self.apply_setup(setup);
         self.emit_library();
         self.emit_state();
-        Ok(())
+        Ok(profile)
+    }
+
+    /// The curve, rise and plan lanes of a profile that may not be saved yet.
+    pub fn profile_preview(&self, profile: &Profile) -> Result<ProfilePreview, String> {
+        profile::preview(profile)
+    }
+
+    /// A new profile, not yet saved, copied from a past roast: its curve, and the controls as
+    /// they were set then.
+    pub fn profile_from_roast(&self, roast_id: &str) -> Result<Profile, String> {
+        let roast = self.store.roast(roast_id).ok_or("That roast no longer exists")?;
+        let curve = profile::curve_from_roast(&roast)?;
+        let end = curve.points.last().map_or(0.0, |p| p.t);
+        let name = if roast.coffee.trim().is_empty() { "New profile".into() } else { roast.coffee.clone() };
+        let mut out = Profile::reference_only(String::new(), name, roast.id.clone(), String::new());
+        out.machine_id = Some(roast.machine.id.clone());
+        out.created_from = Some(Origin { kind: "roast".into(), id: Some(roast.id.clone()) });
+        out.plan = Some(profile::plan_from_roast(&roast, end));
+        out.curve = Some(curve);
+        Ok(out)
     }
 
     pub fn roast_detail(&self, id: &str) -> Result<RoastDetail, String> {
@@ -212,7 +230,7 @@ impl App {
                 .iter()
                 .min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
                 .ok_or("This roast has no readings")?;
-            let tp = Event { kind: EventType::Tp, t: sample.t, bt: Some(sample.bt), auto: false };
+            let tp = Event { kind: EventType::Tp, t: sample.t, bt: Some(sample.bt), auto: false, estimated: false };
             roast.events.retain(|e| e.kind != EventType::Tp);
             roast.events.push(tp);
             roast.events.sort_by(|a, b| a.t.total_cmp(&b.t));

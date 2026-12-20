@@ -1,10 +1,11 @@
 // The roast graph, drawn as SVG.
 import { memo, type Ref } from "react";
 import type { Event } from "../ipc/bindings/Event";
+import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
 import type { RorPoint } from "../ipc/bindings/RorPoint";
 import type { Sample } from "../ipc/bindings/Sample";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
-import { clock, fromUnit } from "../lib/format";
+import { clock, fromUnit, temp } from "../lib/format";
 
 /** A pause longer than this between readings is drawn as a gap. */
 const GAP_S = 5;
@@ -33,6 +34,15 @@ export interface Marker {
   selected: boolean;
 }
 
+export interface ProfileOverlay {
+  preview: ProfilePreview;
+  tolerance: number;
+  /** Not being followed right now. */
+  faded: boolean;
+  /** Until first crack has been heard. */
+  showFc: boolean;
+}
+
 interface Props {
   samples: Sample[];
   events?: Event[];
@@ -42,6 +52,8 @@ interface Props {
   live?: boolean;
   show?: { bt?: boolean; et?: boolean; ror?: boolean; ref?: boolean };
   markers?: Marker[];
+  /** The profile being followed, or shown for reference, under the live curves. */
+  profile?: ProfileOverlay;
   unit: TempUnit;
   label: string;
   palette?: typeof CSS_PALETTE;
@@ -50,13 +62,46 @@ interface Props {
 
 const LABELS: Partial<Record<Event["type"], string>> = { tp: "TP", dry_end: "Dry end", fc_start: "FC", sc_start: "SC" };
 
+/** The profile's band, curve and rise, with the stages still to come. */
+function ProfileUnder({ profile, X, Y, YR, path, unit, c, ror }: {
+  profile: ProfileOverlay;
+  X: (t: number) => number;
+  Y: (v: number) => number;
+  YR: (r: number) => number;
+  path: <T extends { t: number }>(points: T[], value: (p: T) => number, y: (v: number) => number) => string;
+  unit: TempUnit;
+  c: typeof CSS_PALETTE;
+  ror: boolean;
+}) {
+  const { preview, tolerance, faded, showFc } = profile;
+  // The plunge after charge is not controlled, so the band starts at the turning point.
+  const controlled = preview.curve.filter((p) => p.t >= preview.tpT);
+  const edge = (points: typeof controlled, offset: number) => points.map((p) => `${X(p.t).toFixed(1)} ${Y(p.bt + offset).toFixed(1)}`);
+  const band = controlled.length > 1 ? `M${edge(controlled, tolerance).join("L")}L${edge(controlled, -tolerance).reverse().join("L")}Z` : "";
+  const mark = (t: number, bt: number, text: string) => (
+    <g>
+      <circle cx={X(t)} cy={Y(bt)} r={4} fill={c.dot} stroke="var(--prof)" strokeWidth={2} />
+      <text x={X(t)} y={Y(bt) - 12} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--prof)" fontFamily="Inter, sans-serif">{text}</text>
+    </g>
+  );
+  return (
+    <g data-profile>
+      <path data-series="band" d={band} fill="var(--prof)" opacity={faded ? 0.07 : 0.16} />
+      <path data-series="profile" d={path(preview.curve, (p) => p.bt, Y)} fill="none" stroke="var(--prof)" strokeWidth={1.5} strokeDasharray="5 5" opacity={faded ? 0.45 : 0.9} />
+      {ror && <path d={path(preview.ror, (p) => Math.max(0, Math.min(ROR_MAX, p.v)), YR)} fill="none" stroke={c.ror} strokeWidth={1.2} strokeDasharray="3 5" opacity={0.35} />}
+      {showFc && mark(preview.fcT, preview.fcBt, `First crack ~${clock(preview.fcT)}`)}
+      {mark(preview.dropT, preview.dropBt, `Drop ${clock(preview.dropT)} · ${temp(preview.dropBt, unit, 0)}`)}
+    </g>
+  );
+}
+
 export const RoastChart = memo(function RoastChart(props: Props) {
-  const { samples, events = [], reference, ror = [], live, markers = [], unit, label, svgRef } = props;
+  const { samples, events = [], reference, ror = [], live, markers = [], profile, unit, label, svgRef } = props;
   const c = props.palette ?? CSS_PALETTE;
   const show = { bt: true, et: true, ror: true, ref: true, ...props.show };
 
   const last = samples.length ? samples[samples.length - 1].t : 0;
-  const tMax = Math.max(720, last + 60, reference?.length ? reference[reference.length - 1].t : 0);
+  const tMax = Math.max(720, last + 60, reference?.length ? reference[reference.length - 1].t : 0, profile ? profile.preview.dropT + 60 : 0);
   const X = (t: number) => 40 + t * (945 / tMax);
   const Y = (v: number) => 460 - (v - TEMP_MIN) * (430 / (TEMP_MAX - TEMP_MIN));
   const YR = (r: number) => 460 - r * (430 / ROR_MAX);
@@ -107,6 +152,7 @@ export const RoastChart = memo(function RoastChart(props: Props) {
         ))}
       </g>
 
+      {show.ref && profile && <ProfileUnder profile={profile} X={X} Y={Y} YR={YR} path={path} unit={unit} c={c} ror={show.ror} />}
       {show.ref && reference && (
         <path d={path(reference, (p) => p.bt, Y)} fill="none" stroke={c.ref} strokeWidth={1.5} strokeDasharray="4 5" />
       )}
@@ -117,14 +163,14 @@ export const RoastChart = memo(function RoastChart(props: Props) {
       {show.bt && <path data-series="bt" d={path(samples, (p) => p.bt, Y)} fill="none" stroke={c.bt} strokeWidth={3} strokeLinejoin="round" />}
 
       {events.map((e) => {
-        const text = LABELS[e.type];
+        const text = e.estimated ? "FC (est.)" : profile && e.auto ? `${LABELS[e.type]} · auto` : LABELS[e.type];
         const bt = e.bt ?? nearestBt(e.t);
         if (!text || bt === undefined) return null;
         return (
           <g key={e.type} data-event={e.type}>
             <circle cx={X(e.t)} cy={Y(bt)} r={4} fill={c.dot} stroke={c.bt} strokeWidth={2} />
             <text x={X(e.t)} y={Y(bt) + 20} textAnchor="middle" fontSize={10} fontWeight={600} fill={c.text} {...font}>
-              {e.type === "tp" ? `${text} ${clock(e.t)}` : text}
+              {e.type === "tp" && !profile ? `${text} ${clock(e.t)}` : text}
             </text>
           </g>
         );

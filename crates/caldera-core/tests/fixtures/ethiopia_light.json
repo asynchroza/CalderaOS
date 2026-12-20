@@ -1,0 +1,33 @@
+{
+  "format": "calderaos.profile", "version": 1,
+  "id": "p_ethiopia_light", "name": "Ethiopia light – filter", "machineId": "kaleido-m2-lite",
+  "createdFrom": { "type": "template", "id": "light" },
+  "curve": {
+    "interpolation": "monotone-cubic",
+    "points": [
+      { "role": "charge",   "t": 0,   "bt": 200 },
+      { "role": "tp",       "t": 70,  "bt": 92 },
+      { "role": "dry_end",  "t": 270, "bt": 150 },
+      { "role": "fc_start", "t": 480, "bt": 196 },
+      { "role": "drop",     "t": 585, "bt": 208 }
+    ]
+  },
+  "plan": {
+    "heat": [
+      { "at": { "type": "time", "t": 0 },   "value": 100,    "transition": "hold" },
+      { "at": { "type": "time", "t": 65 },  "value": 70,     "transition": "ramp" },
+      { "at": { "type": "time", "t": 75 },  "value": 90,     "transition": "hold" },
+      { "at": { "type": "time", "t": 120 }, "value": "auto", "transition": "hold" }
+    ],
+    "air":  [ { "at": { "type": "time", "t": 0 }, "value": 30, "transition": "hold" },
+              { "at": { "type": "stage", "event": "dry_end" }, "value": 40, "transition": "ramp" },
+              { "at": { "type": "stage", "event": "fc_start" }, "value": 60, "transition": "hold" },
+              { "at": { "type": "time", "t": 540 }, "value": 75, "transition": "hold" } ],
+    "drum": [ { "at": { "type": "time", "t": 0 }, "value": 70, "transition": "ramp" },
+              { "at": { "type": "stage", "event": "dry_end" }, "value": 55, "transition": "hold" },
+              { "at": { "type": "time", "t": 400 }, "value": 55, "transition": "ramp" },
+              { "at": { "type": "stage", "event": "fc_start" }, "value": 45, "transition": "hold" } ]
+  },
+  "follow": { "toleranceC": 3, "maxHeat": 100 },
+  "charge": { "autoDetect": { "enabled": true, "dropC": 10, "withinS": 5 } }
+}

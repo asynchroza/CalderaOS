@@ -1,8 +1,13 @@
 //! The roast state machine. Pure: every method takes the current time in seconds
 //! from any monotonic clock and returns the side effects the caller must carry out.
 
+use crate::follow::{
+    ChargeDetector, DropDue, DropReason, Follow, HeatInput, HeatPercent, Recent, CHARGE_WINDOW_C, DROP_REPEAT_S,
+    RECOVERY_C, RECOVERY_S,
+};
 use crate::maths::{phases, Phases, TP_RISE_C};
 use crate::model::*;
+use crate::profile::{Profile, Role, StepValue, PLANNED};
 use crate::quick;
 use crate::rules::{active_rules, Action, Firing, Level, Rule, Scope};
 use crate::settings::Settings;
@@ -15,6 +20,9 @@ const STEADY_WINDOW_S: f64 = 60.0;
 const STEADY_RANGE_C: f64 = 2.0;
 /// If preheat never settles, the timeout counts from this long after it started.
 const PREHEAT_SETTLE_LIMIT_S: f64 = 900.0;
+/// While following, the target is kept this far above the profile's drop temperature, because
+/// some machines stop heating at it.
+const TARGET_HEADROOM_C: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +82,25 @@ pub enum Notice {
         event: EventType,
         t: f64,
         bt: Option<f64>,
+        auto: bool,
+        estimated: bool,
+    },
+    FollowStarted {
+        profile: String,
+        /// The beans were spotted going in, rather than Charge pressed.
+        detected: bool,
+    },
+    /// The temperature came straight back, so it was not a charge.
+    ChargeCancelled,
+    /// The roaster was lost, so the profile stopped until asked to follow again.
+    FollowStopped,
+    ControlPaused {
+        channel: Channel,
+    },
+    DropDue {
+        t: f64,
+        bt: f64,
+        reason: DropReason,
     },
     RuleFired {
         rule: Rule,
@@ -115,6 +142,13 @@ pub struct Setup {
     pub reference_roast_id: Option<String>,
     pub coffee: String,
     pub green_weight_g: f64,
+    /// Follow the profile's curve and plan, rather than only showing it.
+    #[serde(default = "yes")]
+    pub follow: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +184,64 @@ pub struct RuleStatus {
     pub status: RuleState,
 }
 
+/// What the plan is doing with one control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlMode {
+    Auto,
+    Plan,
+    Paused,
+    Manual,
+    /// A safety rule is holding it.
+    Safety,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+pub struct ControlState {
+    pub channel: Channel,
+    pub mode: ControlMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DropView {
+    /// Why it is due now; `None` if it is not yet.
+    pub due: Option<DropReason>,
+    pub remaining_s: f64,
+    pub progress: f64,
+    pub t: f64,
+    pub bt: f64,
+}
+
+/// A roast that is following a profile, or was until it was taken over.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowView {
+    pub mode: FollowMode,
+    pub profile_id: String,
+    pub name: String,
+    pub tolerance_c: f64,
+    /// Bean temperature less the curve's at this moment.
+    pub deviation: Option<f64>,
+    pub controls: Vec<ControlState>,
+    pub drop: DropView,
+    pub fc_t: f64,
+    pub fc_bt: f64,
+}
+
+/// A profile selected and waiting for the beans.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArmedView {
+    pub profile_id: String,
+    pub name: String,
+    pub charge_bt: f64,
+    pub tolerance_c: f64,
+    /// Charge is detected: the profile asks for it and the roaster is preheating.
+    pub detect: bool,
+    pub auto_detect: bool,
+}
+
 /// Everything the Roast screen shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -172,9 +264,18 @@ pub struct SessionView {
     pub rules: Vec<RuleStatus>,
     pub roasted_weight_g: Option<f64>,
     pub notes: String,
+    pub armed: Option<ArmedView>,
+    pub follow: Option<FollowView>,
 }
 
-#[derive(Debug, Clone)]
+/// An automatic charge that may yet turn out to be a false alarm.
+#[derive(Debug)]
+struct Unproven {
+    bt_before: f64,
+    preheat: Option<Preheat>,
+}
+
+#[derive(Debug)]
 pub struct Session {
     specs: Vec<ControlSpec>,
     settings: Settings,
@@ -195,6 +296,14 @@ pub struct Session {
     preheat: Option<Preheat>,
     roasted_weight_g: Option<f64>,
     notes: String,
+    /// The selected profile.
+    profile: Option<Profile>,
+    /// The profile this roast is following.
+    follow: Option<Follow>,
+    follow_log: FollowLog,
+    charge_detected: Option<ChargeSource>,
+    detector: ChargeDetector,
+    unproven: Option<Unproven>,
 }
 
 impl Session {
@@ -204,6 +313,7 @@ impl Session {
             reference_roast_id: None,
             coffee: String::new(),
             green_weight_g: settings.batch_g,
+            follow: true,
         };
         Session {
             specs,
@@ -222,6 +332,12 @@ impl Session {
             preheat: None,
             roasted_weight_g: None,
             notes: String::new(),
+            profile: None,
+            follow: None,
+            follow_log: FollowLog::default(),
+            charge_detected: None,
+            detector: ChargeDetector::default(),
+            unproven: None,
         }
     }
 
@@ -265,8 +381,21 @@ impl Session {
         self.specs = specs;
     }
 
-    pub fn set_setup(&mut self, setup: Setup) {
+    /// The setup and the profile it names, which the caller looks up.
+    pub fn set_setup(&mut self, setup: Setup, profile: Option<Profile>) -> Vec<Effect> {
+        let before = self.preheat_values().target;
         self.setup = setup;
+        self.profile = profile;
+        let mut out = Vec::new();
+        let target = self.preheat_values().target;
+        if self.phase == Phase::Preheating && target != before && self.connected {
+            self.write(Channel::Target, target, &mut out);
+            if let Some(p) = self.preheat.as_mut() {
+                p.ready_at = None;
+                p.history.clear();
+            }
+        }
+        out
     }
 
     pub fn set_roasted_weight(&mut self, g: Option<f64>) {
@@ -279,14 +408,29 @@ impl Session {
 
     // ----- machine input -----
 
-    pub fn on_connection(&mut self, connected: bool) {
+    /// A lost roaster takes over from the profile, so that nothing is sent when it comes back
+    /// until asked: connecting never heats or changes a control.
+    pub fn on_connection(&mut self, now: f64, connected: bool) -> Vec<Effect> {
+        let mut out = Vec::new();
         self.connected = connected;
         if !connected {
+            self.detector.clear();
             self.live = None;
             self.pending.clear();
             // Machines may not report this one back, and "off" is the safer thing to assume.
             self.confirmed.cooling = 0.0;
+            // Cancelling a charge would write the preheat settings on reconnect.
+            self.unproven = None;
+            if self.following() {
+                self.take_over(now);
+                out.push(Effect::Notice(Notice::FollowStopped));
+            }
         }
+        out
+    }
+
+    fn following(&self) -> bool {
+        self.phase == Phase::Roasting && self.follow.as_ref().is_some_and(|f| f.mode == FollowMode::Following)
     }
 
     pub fn on_reading(&mut self, now: f64, r: Reading) -> Vec<Effect> {
@@ -301,11 +445,20 @@ impl Session {
         match self.phase {
             Phase::Idle => self.evaluate_standby(&mut out),
             Phase::Preheating => {
-                self.watch_preheat(now, r.bt, &mut out);
-                self.evaluate_standby(&mut out);
-                self.check_preheat_timeout(now, &mut out);
+                self.detector.push(Recent { now, bt: r.bt, et: r.et });
+                if let Some(since) = self.spot_charge() {
+                    self.start_roast(now, ChargeSource::Auto, &since, &mut out);
+                } else {
+                    self.watch_preheat(now, r.bt, &mut out);
+                    self.evaluate_standby(&mut out);
+                    self.check_preheat_timeout(now, &mut out);
+                }
             }
-            Phase::Roasting => self.record(now, r, &mut out),
+            Phase::Roasting => {
+                if !self.cancel_false_charge(now, r.bt, &mut out) {
+                    self.record(now, r, &mut out);
+                }
+            }
             Phase::Cooling => self.evaluate(Scope::Cooling, None, self.dropped_at - self.charged_at, &mut out),
         }
         out
@@ -339,20 +492,10 @@ impl Session {
     // ----- user intents -----
 
     pub fn charge(&mut self, now: f64) -> Vec<Effect> {
-        if !matches!(self.phase, Phase::Idle | Phase::Preheating) {
-            return Vec::new();
-        }
-        self.phase = Phase::Roasting;
-        self.preheat = None;
-        self.tracker = Tracker::default();
-        self.charged_at = now;
-        self.roasted_weight_g = None;
-        self.notes = String::new();
-        if let Some((bt, et)) = self.live {
-            self.push_sample(0.0, bt, et);
-        }
         let mut out = Vec::new();
-        self.mark(EventType::Charge, 0.0, Scope::Roasting, &mut out);
+        if matches!(self.phase, Phase::Idle | Phase::Preheating) {
+            self.start_roast(now, ChargeSource::Manual, &[], &mut out);
+        }
         out
     }
 
@@ -360,16 +503,38 @@ impl Session {
     pub fn next_stage(&mut self, now: f64) -> Vec<Effect> {
         match self.phase {
             Phase::Idle | Phase::Preheating => self.charge(now),
-            Phase::Roasting => match next_stage(self.tracker.last_manual()) {
+            Phase::Roasting => match self.upcoming() {
                 EventType::Drop => self.drop_beans(now),
+                EventType::FcStart => self.first_crack(now),
                 kind => {
                     let mut out = Vec::new();
                     self.mark(kind, now - self.charged_at, Scope::Roasting, &mut out);
+                    self.drive(now - self.charged_at, &mut out);
                     out
                 }
             },
             Phase::Cooling => Vec::new(),
         }
+    }
+
+    /// First crack as heard. Replaces an estimate; nothing happens if it is already marked.
+    pub fn first_crack(&mut self, now: f64) -> Vec<Effect> {
+        let mut out = Vec::new();
+        if self.phase != Phase::Roasting {
+            return out;
+        }
+        if let Some(i) = self.tracker.events.iter().position(|e| e.kind == EventType::FcStart) {
+            if !self.tracker.events[i].estimated {
+                return out;
+            }
+            let estimate = self.tracker.events.remove(i);
+            if let Some(follow) = self.follow.as_mut() {
+                follow.replaced_estimate = Some(estimate);
+            }
+        }
+        self.mark(EventType::FcStart, now - self.charged_at, Scope::Roasting, &mut out);
+        self.drive(now - self.charged_at, &mut out);
+        out
     }
 
     pub fn drop_beans(&mut self, now: f64) -> Vec<Effect> {
@@ -378,8 +543,11 @@ impl Session {
         }
         self.phase = Phase::Cooling;
         self.dropped_at = now;
+        self.unproven = None;
+        let t = now - self.charged_at;
+        self.follow_log.close(round1(t));
         let mut out = Vec::new();
-        self.mark(EventType::Drop, now - self.charged_at, Scope::Cooling, &mut out);
+        self.mark(EventType::Drop, t, Scope::Cooling, &mut out);
         out
     }
 
@@ -392,7 +560,73 @@ impl Session {
             for rule in self.rules.iter().filter(|r| r.trigger.waits_for(mistake.kind)) {
                 self.tracker.engine.forget(&rule.id);
             }
+            if mistake.kind == EventType::FcStart {
+                if let Some(estimate) = self.follow.as_mut().and_then(|f| f.replaced_estimate.take()) {
+                    self.tracker.add_event(estimate);
+                }
+            }
         }
+    }
+
+    // ----- following -----
+
+    /// Stops the plan. The controls keep their values and become ordinary manual ones.
+    pub fn take_over(&mut self, now: f64) -> Vec<Effect> {
+        if self.phase == Phase::Roasting {
+            let t = round1(now - self.charged_at);
+            if let Some(follow) = self.follow.as_mut().filter(|f| f.mode == FollowMode::Following) {
+                follow.mode = FollowMode::Manual;
+                follow.paused.clear();
+                self.follow_log.close(t);
+                self.follow_log.mode(t, FollowMode::Manual);
+            }
+        }
+        Vec::new()
+    }
+
+    /// Picks the plan up from now, with no catching up on missed steps.
+    pub fn follow_again(&mut self, now: f64) -> Vec<Effect> {
+        let mut out = Vec::new();
+        if self.phase != Phase::Roasting {
+            return out;
+        }
+        let t = now - self.charged_at;
+        let Some(follow) = self.follow.as_mut().filter(|f| f.mode == FollowMode::Manual) else { return out };
+        follow.mode = FollowMode::Following;
+        follow.auto = Box::new(HeatPercent::default());
+        self.follow_log.mode(round1(t), FollowMode::Following);
+        self.drive(t, &mut out);
+        out
+    }
+
+    /// Hands one paused control back to the plan.
+    pub fn resume_control(&mut self, now: f64, channel: Channel) -> Vec<Effect> {
+        let mut out = Vec::new();
+        if self.phase != Phase::Roasting {
+            return out;
+        }
+        let t = now - self.charged_at;
+        let Some(follow) = self.follow.as_mut() else { return out };
+        if follow.paused.remove(&channel) {
+            if channel == follow.auto.channel() {
+                follow.auto = Box::new(HeatPercent::default());
+            }
+            self.follow_log.resume(round1(t), channel);
+            self.drive(t, &mut out);
+        }
+        out
+    }
+
+    /// Changing a control by hand takes it, and only it, off the plan.
+    fn pause_for_hand(&mut self, now: f64, channel: Channel, out: &mut Vec<Effect>) {
+        if self.phase != Phase::Roasting {
+            return;
+        }
+        let t = round1(now - self.charged_at);
+        let Some(follow) = self.follow.as_mut().filter(|f| f.drives(channel)) else { return };
+        follow.paused.insert(channel);
+        self.follow_log.pause(t, channel);
+        out.push(Effect::Notice(Notice::ControlPaused { channel }));
     }
 
     pub fn toggle_preheat(&mut self, now: f64) -> Vec<Effect> {
@@ -407,7 +641,8 @@ impl Session {
                     ready_at: None,
                     history: VecDeque::new(),
                 });
-                let p = self.settings.preheat;
+                let p = self.preheat_values();
+                self.detector.clear();
                 // Heat goes last, so the fan and drum are already turning.
                 for c in [Channel::Target, Channel::Air, Channel::Drum, Channel::Heat] {
                     self.write(c, p.get(c), &mut out);
@@ -420,17 +655,18 @@ impl Session {
     }
 
     /// A change made by hand, from a control row.
-    pub fn set_control(&mut self, channel: Channel, value: f64) -> Vec<Effect> {
+    pub fn set_control(&mut self, now: f64, channel: Channel, value: f64) -> Vec<Effect> {
         let mut out = Vec::new();
         if !self.connected {
             out.push(Effect::Notice(Notice::NotConnected));
         } else {
+            self.pause_for_hand(now, channel, &mut out);
             self.write(channel, value, &mut out);
         }
         out
     }
 
-    pub fn quick(&mut self, command: &str) -> Vec<Effect> {
+    pub fn quick(&mut self, now: f64, command: &str) -> Vec<Effect> {
         let settings = quick::parse(command, &self.specs, self.settings.unit);
         if settings.is_empty() {
             return Vec::new();
@@ -440,18 +676,21 @@ impl Session {
         }
         let mut out = Vec::new();
         for s in settings {
+            self.pause_for_hand(now, s.channel, &mut out);
             self.write(s.channel, s.value, &mut out);
         }
         out.push(Effect::Notice(Notice::QuickApplied { command: command.to_string() }));
         out
     }
 
-    pub fn cool_down(&mut self) -> Vec<Effect> {
+    /// Also takes over from a profile, which would otherwise turn the heat back on.
+    pub fn cool_down(&mut self, now: f64) -> Vec<Effect> {
         let mut out = Vec::new();
         if !self.connected {
             out.push(Effect::Notice(Notice::NotConnected));
             return out;
         }
+        out.extend(self.take_over(now));
         let cooling = [(Channel::Heat, 0.0), (Channel::Air, 100.0), (Channel::Drum, 100.0), (Channel::Cooling, 1.0)];
         for (c, v) in cooling {
             self.write(c, v, &mut out);
@@ -480,6 +719,8 @@ impl Session {
             roasted_weight_g: self.roasted_weight_g,
             profile_id: self.setup.profile_id.clone(),
             reference_roast_id: self.setup.reference_roast_id.clone(),
+            charge_detected: self.charge_detected,
+            follow: self.follow_record(),
             units: Units::default(),
             events: self.tracker.events.clone(),
             automations_run: self.tracker.automations_run.clone(),
@@ -501,7 +742,12 @@ impl Session {
             reference_roast_id: roast.reference_roast_id,
             coffee: roast.coffee,
             green_weight_g: roast.green_weight_g,
+            follow: true,
         };
+        self.profile = None;
+        self.follow = None;
+        self.follow_log = roast.follow.unwrap_or_default();
+        self.charge_detected = roast.charge_detected;
         self.roasted_weight_g = roast.roasted_weight_g;
         self.notes = roast.notes;
         self.tracker = Tracker {
@@ -522,6 +768,11 @@ impl Session {
         self.roasted_weight_g = None;
         self.notes = String::new();
         self.setup.green_weight_g = self.settings.batch_g;
+        self.follow = None;
+        self.follow_log = FollowLog::default();
+        self.charge_detected = None;
+        self.unproven = None;
+        self.detector.clear();
     }
 
     // ----- view -----
@@ -567,7 +818,7 @@ impl Session {
             phases: phases(&events, t),
             next_stage: match self.phase {
                 Phase::Idle | Phase::Preheating => Some(EventType::Charge),
-                Phase::Roasting => Some(next_stage(self.tracker.last_manual())),
+                Phase::Roasting => Some(self.upcoming()),
                 Phase::Cooling => None,
             },
             can_undo: self.phase == Phase::Roasting && events.iter().any(|e| !e.auto && e.kind != EventType::Charge),
@@ -577,12 +828,73 @@ impl Session {
             rules,
             roasted_weight_g: self.roasted_weight_g,
             notes: self.notes.clone(),
+            armed: self.armed_view(),
+            follow: self.follow_view(t),
         }
+    }
+
+    fn armed_view(&self) -> Option<ArmedView> {
+        if !matches!(self.phase, Phase::Idle | Phase::Preheating) {
+            return None;
+        }
+        let p = self.followable_profile()?;
+        let auto_detect = p.charge.auto_detect.enabled;
+        Some(ArmedView {
+            profile_id: p.id.clone(),
+            name: p.name.clone(),
+            charge_bt: p.point(Role::Charge)?.bt,
+            tolerance_c: p.follow.tolerance_c,
+            detect: auto_detect && self.phase == Phase::Preheating,
+            auto_detect,
+        })
+    }
+
+    fn follow_view(&self, t: f64) -> Option<FollowView> {
+        if self.phase != Phase::Roasting {
+            return None;
+        }
+        let f = self.follow.as_ref()?;
+        let (drop, fc) = (f.profile.point(Role::Drop)?, f.profile.point(Role::FcStart)?);
+        let happened = self.tracker.event_times();
+        let controls = PLANNED
+            .iter()
+            .map(|&channel| {
+                let mode = if f.mode == FollowMode::Manual {
+                    ControlMode::Manual
+                } else if f.paused.contains(&channel) {
+                    ControlMode::Paused
+                } else if self.safety_holds(channel) {
+                    ControlMode::Safety
+                } else if matches!(f.plan_value(channel, t, &happened), Some(StepValue::Auto(_))) {
+                    ControlMode::Auto
+                } else {
+                    ControlMode::Plan
+                };
+                ControlState { channel, mode }
+            })
+            .collect();
+        Some(FollowView {
+            mode: f.mode,
+            profile_id: f.profile.id.clone(),
+            name: f.profile.name.clone(),
+            tolerance_c: f.profile.follow.tolerance_c,
+            deviation: self.live.map(|l| l.0 - f.curve.at(t)),
+            controls,
+            drop: DropView {
+                due: f.drop_due.map(|d| d.reason),
+                remaining_s: (drop.t - t).max(0.0),
+                progress: (t / drop.t).clamp(0.0, 1.0),
+                t: drop.t,
+                bt: drop.bt,
+            },
+            fc_t: fc.t,
+            fc_bt: fc.bt,
+        })
     }
 
     fn preheat_view(&self) -> Option<PreheatView> {
         let p = self.preheat.as_ref()?;
-        let target = self.settings.preheat.target;
+        let target = self.preheat_values().target;
         let ready = p.ready_at.is_some();
         let bt = self.live.map(|l| l.0);
         let progress = match (p.start_bt, bt) {
@@ -600,6 +912,213 @@ impl Session {
     }
 
     // ----- internals -----
+
+    /// The selected profile, if it is to be followed.
+    fn followable_profile(&self) -> Option<&Profile> {
+        let id = self.setup.profile_id.as_deref()?;
+        self.profile.as_ref().filter(|p| self.setup.follow && p.id == id && p.followable().is_some())
+    }
+
+    /// A followed profile decides the preheat temperature: its charge point.
+    fn preheat_values(&self) -> Controls {
+        let mut values = self.settings.preheat;
+        if let Some(charge) = self.followable_profile().and_then(|p| p.point(Role::Charge)) {
+            let spec = self.specs.iter().find(|s| s.channel == Channel::Target);
+            values.target = spec.map_or(charge.bt, |s| s.clamp(charge.bt));
+        }
+        values
+    }
+
+    /// The readings from the moment the beans went in, if they just did.
+    fn spot_charge(&self) -> Option<Vec<Recent>> {
+        let profile = self.followable_profile()?;
+        let settings = profile.charge.auto_detect;
+        let charge_bt = profile.point(Role::Charge)?.bt;
+        let since = self.detector.detect(settings.drop_c, settings.within_s).filter(|_| settings.enabled)?;
+        since.first().filter(|r| r.bt >= charge_bt - CHARGE_WINDOW_C)?;
+        Some(since)
+    }
+
+    /// Charge, either pressed (`since` is empty) or spotted, in which case the roast starts at
+    /// the first of the readings `since`.
+    fn start_roast(&mut self, now: f64, source: ChargeSource, since: &[Recent], out: &mut Vec<Effect>) {
+        let follow = self.followable_profile().cloned().and_then(Follow::new);
+        let preheat = self.preheat.take();
+        self.phase = Phase::Roasting;
+        self.tracker = Tracker::default();
+        self.charged_at = since.first().map_or(now, |r| r.now);
+        self.charge_detected = Some(source);
+        self.unproven = since.first().map(|r| Unproven { bt_before: r.bt, preheat });
+        self.roasted_weight_g = None;
+        self.notes = String::new();
+        self.follow_log = FollowLog::default();
+        if since.is_empty() {
+            if let Some((bt, et)) = self.live {
+                self.push_sample(0.0, bt, et);
+            }
+        } else {
+            for r in since {
+                self.push_sample(r.now - self.charged_at, r.bt, r.et);
+            }
+        }
+        self.detector.clear();
+        self.follow = follow;
+        if let Some(follow) = &self.follow {
+            self.follow_log.mode(0.0, FollowMode::Following);
+            let profile = follow.profile.name.clone();
+            out.push(Effect::Notice(Notice::FollowStarted { profile, detected: source == ChargeSource::Auto }));
+        }
+        let bt = since.first().map(|r| r.bt).or(self.live.map(|l| l.0));
+        self.add_stage(EventType::Charge, 0.0, bt, Scope::Roasting, out);
+        if self.follow.is_some() {
+            self.make_headroom(out);
+            self.drive(now - self.charged_at, out);
+        }
+    }
+
+    /// Back to preheating if the temperature came straight back.
+    fn cancel_false_charge(&mut self, now: f64, bt: f64, out: &mut Vec<Effect>) -> bool {
+        let Some(unproven) = &self.unproven else { return false };
+        if now - self.charged_at > RECOVERY_S {
+            self.unproven = None;
+            return false;
+        }
+        if bt < unproven.bt_before - RECOVERY_C {
+            return false;
+        }
+        let preheat = self.unproven.take().and_then(|u| u.preheat);
+        self.phase = Phase::Preheating;
+        self.preheat = preheat;
+        self.tracker = Tracker::default();
+        self.follow = None;
+        self.follow_log = FollowLog::default();
+        self.charge_detected = None;
+        out.push(Effect::Notice(Notice::ChargeCancelled));
+        let p = self.preheat_values();
+        for c in [Channel::Target, Channel::Air, Channel::Drum, Channel::Heat] {
+            self.write(c, p.get(c), out);
+        }
+        true
+    }
+
+    /// Some machines stop heating at their target, so it must be above where the profile goes.
+    fn make_headroom(&mut self, out: &mut Vec<Effect>) {
+        let Some(drop) = self.follow.as_ref().and_then(|f| f.profile.point(Role::Drop)) else { return };
+        if self.connected && self.controls().target < drop.bt + TARGET_HEADROOM_C {
+            self.write(Channel::Target, drop.bt + 2.0 * TARGET_HEADROOM_C, out);
+        }
+    }
+
+    /// Is a safety rule's condition still holding this control?
+    fn safety_holds(&self, channel: Channel) -> bool {
+        self.rules
+            .iter()
+            .filter(|r| r.is_safety() && self.tracker.engine.is_latched(&r.id))
+            .any(|r| r.actions.iter().any(|a| matches!(a, Action::Set { channel: c, .. } if *c == channel)))
+    }
+
+    /// Sends whatever the plan asks for that the roaster is not already set to.
+    fn drive(&mut self, t: f64, out: &mut Vec<Effect>) {
+        if self.phase != Phase::Roasting || !self.connected {
+            return;
+        }
+        let happened = self.tracker.event_times();
+        let current = self.controls();
+        let ror = self.ror_series().last().map(|p| p.v);
+        let bt = self.live.map(|l| l.0);
+        let held: Vec<Channel> = PLANNED.into_iter().filter(|&c| self.safety_holds(c)).collect();
+        let Some(follow) = self.follow.as_mut() else { return };
+        let mut writes = Vec::new();
+        // Heat goes last, so the fan and drum are already turning.
+        for channel in [Channel::Drum, Channel::Air, Channel::Heat] {
+            if !follow.drives(channel) || held.contains(&channel) {
+                continue;
+            }
+            let (channel, value) = match follow.plan_value(channel, t, &happened) {
+                Some(StepValue::Percent(v)) => {
+                    let limit = if channel == Channel::Heat { follow.profile.follow.max_heat } else { 100.0 };
+                    if channel == follow.auto.channel() {
+                        follow.auto = Box::new(HeatPercent::default());
+                    }
+                    (channel, v.min(limit))
+                }
+                Some(StepValue::Auto(_)) => {
+                    // The plunge after charge is not controlled: wait for the turning point.
+                    let tp = follow.profile.point(Role::Tp).map_or(0.0, |p| p.t);
+                    let turned = happened.contains_key(&EventType::Tp) || t > tp + 60.0;
+                    let Some(bt) = bt.filter(|_| turned) else { continue };
+                    let driven = follow.auto.channel();
+                    let input = HeatInput {
+                        curve: &follow.curve,
+                        t,
+                        bt,
+                        ror,
+                        current: current.get(driven),
+                        max_heat: follow.profile.follow.max_heat,
+                    };
+                    (driven, follow.auto.drive(&input))
+                }
+                None => continue,
+            };
+            if (current.get(channel) - value).abs() >= 0.5 {
+                writes.push((channel, value));
+            }
+        }
+        for (channel, value) in writes {
+            self.write(channel, value, out);
+        }
+    }
+
+    /// The next thing the big button marks. A followed roast goes from first crack to Drop.
+    fn upcoming(&self) -> EventType {
+        match next_stage(self.tracker.last_stage()) {
+            EventType::ScStart if self.follow.is_some() => EventType::Drop,
+            kind => kind,
+        }
+    }
+
+    /// Dry end and first crack from the profile's temperatures, and when Drop is due.
+    fn follow_stages(&mut self, t: f64, bt: f64, out: &mut Vec<Effect>) {
+        let Some(follow) = &self.follow else { return };
+        let turned = self.tracker.turning_point.is_some();
+        let point = |role| follow.profile.point(role);
+        let (Some(dry), Some(fc), Some(drop)) = (point(Role::DryEnd), point(Role::FcStart), point(Role::Drop)) else {
+            return;
+        };
+        let has = |k| self.tracker.event(k).is_some();
+        let mut reached = Vec::new();
+        if turned && bt >= dry.bt && !has(EventType::DryEnd) && !has(EventType::FcStart) {
+            reached.push((EventType::DryEnd, false));
+        }
+        if turned && bt >= fc.bt && !has(EventType::FcStart) && !has(EventType::ScStart) {
+            reached.push((EventType::FcStart, true));
+        }
+        for (kind, estimated) in reached {
+            let t = round1(t);
+            self.tracker.add_event(Event { kind, t, bt: Some(bt), auto: true, estimated });
+            out.push(Effect::Notice(Notice::Marked { event: kind, t, bt: Some(bt), auto: true, estimated }));
+            self.evaluate(Scope::Roasting, Some(kind), t, out);
+        }
+
+        let Some(follow) = self.follow.as_mut() else { return };
+        let reason = match follow.drop_due {
+            Some(due) if t - due.alerted_at < DROP_REPEAT_S => return,
+            Some(due) => due.reason,
+            None if turned && bt >= drop.bt => DropReason::Bean,
+            None if t >= drop.t => DropReason::Time,
+            None => return,
+        };
+        follow.drop_due = Some(DropDue { reason, alerted_at: t });
+        out.push(Effect::Notice(Notice::DropDue { t, bt, reason }));
+    }
+
+    fn follow_record(&self) -> Option<FollowLog> {
+        (!self.follow_log.segments.is_empty()).then(|| {
+            let mut log = self.follow_log.clone();
+            log.close(self.tracker.samples.last().map_or(0.0, |s| s.t));
+            log
+        })
+    }
 
     fn write(&mut self, channel: Channel, value: f64, out: &mut Vec<Effect>) {
         let Some(spec) = self.specs.iter().find(|s| s.channel == channel) else {
@@ -622,7 +1141,7 @@ impl Session {
 
     fn watch_preheat(&mut self, now: f64, bt: f64, out: &mut Vec<Effect>) {
         let notify = self.settings.preheat_notify;
-        let target = self.settings.preheat.target;
+        let target = self.preheat_values().target;
         let Some(p) = self.preheat.as_mut() else { return };
         let start_bt = *p.start_bt.get_or_insert(bt);
         p.history.push_back((now, bt));
@@ -675,19 +1194,26 @@ impl Session {
             // A cold charge has no dip, so there is nothing to put a marker on.
             let dipped = self.tracker.samples.first().is_some_and(|first| first.bt - tp.bt >= TP_RISE_C);
             if self.settings.auto_tp && dipped {
-                self.tracker.add_event(Event { kind: EventType::Tp, t: tp.t, bt: Some(tp.bt), auto: true });
+                let event = Event { kind: EventType::Tp, t: tp.t, bt: Some(tp.bt), auto: true, estimated: false };
+                self.tracker.add_event(event);
                 out.push(Effect::Notice(Notice::TurningPoint { t: tp.t, bt: tp.bt }));
             }
             self.evaluate(Scope::Roasting, Some(EventType::Tp), t, out);
         }
+        self.follow_stages(t, r.bt, out);
         self.evaluate(Scope::Roasting, None, t, out);
+        self.drive(t, out);
     }
 
     fn mark(&mut self, kind: EventType, t: f64, scope: Scope, out: &mut Vec<Effect>) {
-        let t = (t * 10.0).round() / 10.0;
         let bt = self.live.map(|l| l.0);
-        self.tracker.add_event(Event { kind, t, bt, auto: false });
-        out.push(Effect::Notice(Notice::Marked { event: kind, t, bt }));
+        self.add_stage(kind, round1(t), bt, scope, out);
+    }
+
+    /// A stage the user marked.
+    fn add_stage(&mut self, kind: EventType, t: f64, bt: Option<f64>, scope: Scope, out: &mut Vec<Effect>) {
+        self.tracker.add_event(Event { kind, t, bt, auto: false, estimated: false });
+        out.push(Effect::Notice(Notice::Marked { event: kind, t, bt, auto: false, estimated: false }));
         self.evaluate(scope, Some(kind), t, out);
     }
 
@@ -704,10 +1230,25 @@ impl Session {
         self.apply(firings, out);
     }
 
+    /// Carries out what fired. A rule may not set a control the plan is driving, except a
+    /// safety rule, which always wins.
     fn apply(&mut self, firings: Vec<Firing>, out: &mut Vec<Effect>) {
         // Later actions win when two rules set the same control in one evaluation.
         let mut writes: Vec<(Channel, f64)> = Vec::new();
-        for firing in firings {
+        for mut firing in firings {
+            let safety = firing.rule.is_safety();
+            let driven = |action: &Action| {
+                let following = self.follow.as_ref().filter(|_| !safety && self.phase == Phase::Roasting);
+                matches!(action, Action::Set { channel, .. } if following.is_some_and(|f| f.drives(*channel)))
+            };
+            let (skipped, run): (Vec<Action>, Vec<Action>) = firing.rule.actions.iter().cloned().partition(driven);
+            if !skipped.is_empty() {
+                self.log_skipped(&firing.rule.id, firing.t, skipped, &run);
+                if run.is_empty() {
+                    continue;
+                }
+                firing.rule.actions = run;
+            }
             let mut alerted = false;
             for action in &firing.rule.actions {
                 match action {
@@ -733,4 +1274,21 @@ impl Session {
             out.push(Effect::Notice(Notice::NotConnected));
         }
     }
+
+    /// Splits the record of a firing into what ran and what the plan kept it from doing.
+    fn log_skipped(&mut self, rule_id: &str, t: f64, skipped: Vec<Action>, run: &[Action]) {
+        let runs = &mut self.tracker.automations_run;
+        let Some(i) = runs.iter().rposition(|r| r.rule_id == rule_id && r.t == t) else { return };
+        let skipped = AutomationRun { rule_id: rule_id.into(), t, actions: skipped, skipped: Some("following".into()) };
+        if run.is_empty() {
+            runs[i] = skipped;
+        } else {
+            runs[i].actions = run.to_vec();
+            runs.insert(i + 1, skipped);
+        }
+    }
+}
+
+fn round1(t: f64) -> f64 {
+    (t * 10.0).round() / 10.0
 }

@@ -4,6 +4,7 @@ pub mod csv;
 
 use caldera_core::maths::phases;
 use caldera_core::model::*;
+pub use caldera_core::profile::Profile;
 use caldera_core::rules::{default_always_rules, default_safety_rule, Rule, SET_ALWAYS, SET_SAFETY};
 use caldera_core::settings::{MachineConfig, Settings};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -11,15 +12,6 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct Profile {
-    pub id: String,
-    pub name: String,
-    pub reference_roast_id: String,
-    pub created_at: String,
-}
 
 /// One row of the History table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

@@ -19,6 +19,11 @@
   --p1: #3DD9B3;        /* phase: drying */
   --p2: #FFB547;        /* phase: maillard */
   --p3: #FF6B5B;        /* phase: development */
+  --heat: #FF8A5B;      /* heat plan */
+  --air: #4F8CFF;       /* air plan */
+  --drum: #3DD9B3;      /* drum plan */
+  --prof: #34C759;      /* the profile being followed */
+  --onprof: #062B12;    /* text on --prof */
   --shadow: 0 20px 60px rgba(0,0,0,.45);
 }
 .theme-light {
@@ -26,6 +31,7 @@
   --cta: #0B0B0D; --oncta: #FFFFFF; --on: #1E9E46; --warm: #B86E00; --danger: #D63A2C;
   --bt: #0B0B0D; --et: #1F66E5; --ror: #7B3FE0; --grid: #EFEFF2;
   --p1: #13A884; --p2: #D98A0B; --p3: #E0473A;
+  --heat: #D9531E; --air: #1F66E5; --drum: #13A884; --prof: #1E9E46;
   --shadow: 0 20px 60px rgba(0,0,0,.18);
 }
 

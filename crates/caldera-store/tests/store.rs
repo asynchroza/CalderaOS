@@ -6,6 +6,8 @@ use caldera_store::Store;
 fn roast() -> Roast {
     let sample = |t: f64| Sample { t, bt: 100.0 + t, et: 200.0, heat: 70.0, air: 30.0, drum: 60.0, target: 250.0 };
     Roast {
+        charge_detected: None,
+        follow: None,
         format: ROAST_FORMAT.into(),
         version: ROAST_VERSION,
         id: "r_048".into(),
@@ -19,9 +21,9 @@ fn roast() -> Roast {
         reference_roast_id: None,
         units: Units::default(),
         events: vec![
-            Event { kind: EventType::Charge, t: 0.0, bt: Some(100.0), auto: false },
-            Event { kind: EventType::Tp, t: 0.5, bt: Some(100.5), auto: true },
-            Event { kind: EventType::Drop, t: 2.0, bt: None, auto: false },
+            Event { kind: EventType::Charge, t: 0.0, bt: Some(100.0), auto: false, estimated: false },
+            Event { kind: EventType::Tp, t: 0.5, bt: Some(100.5), auto: true, estimated: false },
+            Event { kind: EventType::Drop, t: 2.0, bt: None, auto: false, estimated: false },
         ],
         automations_run: vec![],
         samples: vec![sample(0.0), sample(1.0), sample(2.0)],

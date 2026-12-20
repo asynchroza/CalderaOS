@@ -173,7 +173,7 @@ impl App {
         if let Some(last) = roasts.first() {
             let mut setup = session.setup().clone();
             setup.coffee = last.coffee.clone();
-            session.set_setup(setup);
+            session.set_setup(setup, None);
         }
         let unsaved = store.unsaved();
         let speed = config.simulate.unwrap_or(1.0).max(0.1);
@@ -220,7 +220,9 @@ impl App {
         self.driver = None; // dropping joins the thread and runs the machine's shutdown
         self.connection = ConnectionState::Disconnected;
         self.endpoint = None;
-        self.session.on_connection(false);
+        let now = self.now();
+        let effects = self.session.on_connection(now, false);
+        self.run(effects);
     }
 
     /// True if the running driver is already doing what is asked, so that restarting it would
@@ -279,15 +281,15 @@ impl App {
             return;
         }
         let now = self.now();
+        let before = self.session.phase();
         let effects = match event {
             DriverEvent::State { state, endpoint } => {
                 self.connection = state;
                 self.endpoint = endpoint;
-                self.session.on_connection(state == ConnectionState::Connected);
                 if state == ConnectionState::Connected {
                     self.remember_port();
                 }
-                Vec::new()
+                self.session.on_connection(now, state == ConnectionState::Connected)
             }
             DriverEvent::Reading(reading) => self.session.on_reading(now, reading),
             DriverEvent::WriteConfirmed { channel, value } => {
@@ -297,7 +299,29 @@ impl App {
             DriverEvent::WriteFailed { channel, value } => self.session.write_failed(channel, value),
         };
         self.run(effects);
+        self.follow_phase(before);
         self.emit_state();
+    }
+
+    /// Looks after the roast file when the phase changes, whether the user or a reading did it.
+    fn follow_phase(&mut self, before: Phase) {
+        match (before, self.session.phase()) {
+            (Phase::Idle | Phase::Preheating, Phase::Roasting) => self.started_roast(),
+            (Phase::Roasting, Phase::Cooling) => {
+                if let Some(sim) = &self.sim {
+                    sim.drop_beans();
+                }
+                self.autosave();
+            }
+            // It was not a charge after all.
+            (Phase::Roasting, Phase::Preheating) => {
+                self.clear_current_autosave();
+                if let Some(sim) = &self.sim {
+                    sim.remove_beans();
+                }
+            }
+            _ => {}
+        }
     }
 
     fn remember_port(&mut self) {
@@ -471,8 +495,9 @@ impl App {
 
     fn apply_setup(&mut self, mut setup: Setup) {
         setup.profile_id = setup.profile_id.filter(|id| self.profile(id).is_some());
-        setup.reference_roast_id =
-            setup.profile_id.as_deref().and_then(|id| self.profile(id)).map(|p| p.reference_roast_id.clone());
-        self.session.set_setup(setup);
+        let profile = setup.profile_id.as_deref().and_then(|id| self.profile(id)).cloned();
+        setup.reference_roast_id = profile.as_ref().and_then(|p| p.reference_roast_id.clone());
+        let effects = self.session.set_setup(setup, profile);
+        self.run(effects);
     }
 }

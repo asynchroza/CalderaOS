@@ -11,7 +11,7 @@ const on: Speech = { enabled: true, voice: "", cues: {} };
 const withSpeech = (speech: Speech) => ({ ...library, settings: { ...settings, speech } });
 
 describe("announcements", () => {
-  const marked = { kind: "marked", event: "fc_start", t: 372, bt: 196.4 } as const;
+  const marked = { kind: "marked", event: "fc_start", t: 372, bt: 196.4, auto: false, estimated: false } as const;
 
   it("says nothing until turned on, and nothing for a cue that is off", () => {
     expect(spokenNotice(marked, { ...on, enabled: false }, "C")).toBeNull();
@@ -22,7 +22,7 @@ describe("announcements", () => {
     expect(spokenNotice(marked, on, "C")?.text).toBe("First crack has started at 196 degrees");
     expect(spokenNotice({ kind: "turning_point", t: 68, bt: 91.2 }, on, "F")?.text).toBe("Turning point reached at 196 degrees");
     expect(spokenNotice({ kind: "preheat_ready", target: 200 }, on, "C")?.text).toBe("Preheat is ready at 200 degrees");
-    expect(spokenNotice({ kind: "marked", event: "drop", t: 601, bt: 212 }, on, "C")?.text).toBe("Beans dropped at 212 degrees, after 10 minutes 1 second");
+    expect(spokenNotice({ kind: "marked", event: "drop", t: 601, bt: 212, auto: false, estimated: false }, on, "C")?.text).toBe("Beans dropped at 212 degrees, after 10 minutes 1 second");
   });
 
   it("fills every variable into your own words, and leaves anything else as typed", () => {
@@ -35,7 +35,7 @@ describe("announcements", () => {
 
   it("takes the other figures from the roast as it stands", () => {
     const own = { ...on, cues: { dry_end: { on: true, text: "Dry end, air {air}, target {target}" } } };
-    const spoken = spokenNotice({ kind: "marked", event: "dry_end", t: 270, bt: 160 }, own, "C", { air: 201, target: 240 });
+    const spoken = spokenNotice({ kind: "marked", event: "dry_end", t: 270, bt: 160, auto: false, estimated: false }, own, "C", { air: 201, target: 240 });
     expect(spoken?.text).toBe("Dry end, air 201 degrees, target 240 degrees");
   });
 
@@ -52,7 +52,7 @@ describe("announcements", () => {
 
   it("speaks what Rust reports, without a toast for a marked stage", () => {
     arrange(appState(), withSpeech(on));
-    useStore.getState().apply({ type: "notice", data: { kind: "marked", event: "dry_end", t: 270, bt: 160 } });
+    useStore.getState().apply({ type: "notice", data: { kind: "marked", event: "dry_end", t: 270, bt: 160, auto: false, estimated: false } });
     useStore.getState().apply({ type: "state", data: appState({}, { connection: "reconnecting" }) });
     expect(calls("speak")).toEqual([
       { text: "Dry end reached at 160 degrees", voice: "", urgent: false },

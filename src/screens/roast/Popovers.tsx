@@ -4,7 +4,7 @@ import type { Library } from "../../ipc/bindings/Library";
 import * as api from "../../ipc/api";
 import { ControlRow, Popover, Switch } from "../../components/ui";
 import { describeRule } from "../../lib/describe";
-import { CHANNELS, batchNumber, clock, controlNumber, controlUnit, isSwitch } from "../../lib/format";
+import { CHANNELS, batchNumber, clock, controlNumber, controlUnit, isSwitch, temp } from "../../lib/format";
 import { attempt, send } from "../../store";
 import { machineControls } from "./RightColumn";
 
@@ -50,8 +50,12 @@ export function ProfilePopover({ anchor, state, library, onClose }: Props) {
   const items = [
     { id: null, name: "No profile", meta: "Free roast, nothing to follow" },
     ...library.profiles.map((p) => {
+      const end = p.curve?.points[p.curve.points.length - 1];
       const reference = library.roasts.find((r) => r.id === p.referenceRoastId);
-      return { id: p.id, name: p.name, meta: reference ? `Reference ${batchNumber(reference.batch)} · ${clock(reference.totalS)}` : "Reference roast missing" };
+      const meta = end
+        ? `Follows a curve · ${clock(end.t)} · ${temp(end.bt, library.settings.unit, 0)}`
+        : reference ? `Reference ${batchNumber(reference.batch)} · ${clock(reference.totalS)}` : "Reference roast missing";
+      return { id: p.id, name: p.name, meta };
     }),
   ];
   return (
@@ -62,7 +66,7 @@ export function ProfilePopover({ anchor, state, library, onClose }: Props) {
         <Link to="/automations" className="small muted" style={{ textDecoration: "none" }}>Manage</Link>
       </div>
       {items.map((p) => {
-        const selected = p.id === setup.profileId;
+        const selected = p.id === setup.profileId && (p.id === null || setup.follow);
         return (
           <button
             type="button"
@@ -71,7 +75,7 @@ export function ProfilePopover({ anchor, state, library, onClose }: Props) {
             aria-pressed={selected}
             style={{ borderRadius: 14, background: selected ? "var(--s2)" : "transparent" }}
             onClick={() => {
-              void send({ type: "set_setup", setup: { ...setup, profileId: p.id } });
+              void send({ type: "set_setup", setup: { ...setup, profileId: p.id, follow: true } });
               onClose();
             }}
           >
@@ -89,9 +93,12 @@ export function PreheatPopover({ anchor, state, library, onClose }: Props) {
   return (
     <Popover anchor={anchor} side="left" onClose={onClose} label="Preheat">
       <div className="h3">Preheat</div>
-      <div className="small muted" style={{ margin: "4px 0 10px" }}>Applied when you press Preheat. Saved for this machine.</div>
+      <div className="small muted" style={{ margin: "4px 0 10px" }}>
+        Applied when you press Preheat. Saved for this machine.
+        {state.session.armed && ` The target comes from ${state.session.armed.name}.`}
+      </div>
       <div className="stack" style={{ gap: 6 }}>
-        {machineControls(library, state).filter(({ spec }) => !isSwitch(spec.channel)).map(({ spec }) => {
+        {machineControls(library, state).filter(({ spec }) => !isSwitch(spec.channel) && !(state.session.armed && spec.channel === "target")).map(({ spec }) => {
           const value = settings.preheat[spec.channel];
           return (
             <ControlRow

@@ -4,4 +4,8 @@ export type Setup = { profileId: string | null,
 /**
  * The profile's reference roast, recorded in the roast file.
  */
-referenceRoastId: string | null, coffee: string, greenWeightG: number, };
+referenceRoastId: string | null, coffee: string, greenWeightG: number, 
+/**
+ * Follow the profile's curve and plan, rather than only showing it.
+ */
+follow: boolean, };

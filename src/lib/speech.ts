@@ -51,6 +51,7 @@ export const CUES: CueInfo[] = [
   { cue: "first_crack", label: "First crack", words: "First crack has started at {temp}", sample: { temp: 196, time: 480 } },
   { cue: "second_crack", label: "Second crack", words: "Second crack has started at {temp}", sample: { temp: 224, time: 600 } },
   { cue: "drop", label: "Drop", words: "Beans dropped at {temp}, after {time}", sample: { temp: 212, time: 612 } },
+  { cue: "drop_due", label: "Time to drop (profiles)", words: "Drop the beans now", sample: { temp: 208, time: 585 } },
   { cue: "preheat_ready", label: "Preheat ready", words: "Preheat is ready at {target}", sample: { temp: 199, target: 200 } },
   { cue: "preheat_stopped", label: "Preheat stopped on its own", words: "Preheat was switched off, because no beans were charged", sample: {} },
   { cue: "automation", label: "Automation ran", words: "Running your automation, {rule}", sample: { rule: "Slow down before crack" } },
@@ -105,7 +106,10 @@ function say(speech: Speech, cue: Cue, values: SpeechValues, unit: TempUnit, urg
 export function spokenNotice(n: Notice, speech: Speech, unit: TempUnit, now: SpeechValues = {}): Spoken | null {
   switch (n.kind) {
     case "marked":
-      return say(speech, STAGES[n.event], { ...now, temp: n.bt, time: n.t }, unit);
+      // An estimate is not something to announce as fact.
+      return n.estimated ? null : say(speech, STAGES[n.event], { ...now, temp: n.bt, time: n.t }, unit);
+    case "drop_due":
+      return say(speech, "drop_due", { ...now, temp: n.bt, time: n.t }, unit, true);
     case "turning_point":
       return say(speech, "turning_point", { ...now, temp: n.bt, time: n.t }, unit);
     case "preheat_ready":

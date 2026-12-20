@@ -97,7 +97,7 @@ describe("Roast screen", () => {
     expect(field.value).toBe("Guji");
     fireEvent.blur(field);
     expect(intents()).toEqual([
-      { type: "set_setup", setup: { profileId: null, referenceRoastId: null, coffee: "Guji", greenWeightG: 150 } },
+      { type: "set_setup", setup: { profileId: null, referenceRoastId: null, coffee: "Guji", greenWeightG: 150, follow: true } },
     ]);
   });
 });

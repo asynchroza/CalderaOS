@@ -1,7 +1,7 @@
 import type { Notice } from "../ipc/bindings/Notice";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { describeRule } from "./describe";
-import { CHANNELS, batchNumber, clock, temp } from "./format";
+import { CHANNELS, EVENTS, batchNumber, clock, temp } from "./format";
 
 /** The toast for a notice; `null` for those that show some other way. */
 export function noticeText(n: Notice, unit: TempUnit): { text: string; danger: boolean } | null {
@@ -9,7 +9,19 @@ export function noticeText(n: Notice, unit: TempUnit): { text: string; danger: b
   const bad = (text: string) => ({ text, danger: true });
   switch (n.kind) {
     case "marked":
-      return null; // the marker on the graph says it
+      if (n.estimated) return info(`First crack estimated at ${clock(n.t)} · tap if you heard it`);
+      // Otherwise the marker on the graph says it.
+      return n.auto ? info(`${EVENTS[n.event]} · ${clock(n.t)} · auto`) : null;
+    case "follow_started":
+      return info(`${n.detected ? "Charge detected" : "Charged"} · following ${n.profile}`);
+    case "charge_cancelled":
+      return info("That didn't look like a charge");
+    case "follow_stopped":
+      return bad("Roaster lost, so the profile stopped. Press Follow profile again to resume.");
+    case "control_paused":
+      return info(`${CHANNELS[n.channel]} paused · the rest keeps following`);
+    case "drop_due":
+      return info(`Drop now · bean at ${temp(n.bt, unit)}`);
     case "turning_point":
       return info(`Turning point marked · ${clock(n.t)} · ${temp(n.bt, unit)}`);
     case "rule_fired": {

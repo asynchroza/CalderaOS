@@ -65,7 +65,7 @@ fn session(rules: Vec<Rule>) -> Session {
     let mut s = Session::new(default_control_specs(), Settings::default(), rules);
     let mut setup = s.setup().clone();
     setup.profile_id = Some(GUJI.into());
-    s.set_setup(setup);
+    s.set_setup(setup, None);
     s
 }
 
@@ -223,7 +223,7 @@ fn a_manual_change_is_kept() {
     let mut s = session(guji_rules());
     s.on_reading(0.0, reading(200.0, 228.0));
     s.charge(0.0);
-    s.set_control(Channel::Heat, 80.0);
+    s.set_control(0.0, Channel::Heat, 80.0);
     for t in 1..30 {
         assert!(writes(&s.on_reading(f64::from(t), reading(190.0, 200.0))).is_empty());
     }
@@ -271,7 +271,7 @@ fn other_rules_stay_quiet_outside_a_roast() {
 #[test]
 fn opening_the_app_never_heats() {
     let mut s = session(vec![default_safety_rule()]);
-    s.on_connection(true);
+    s.on_connection(0.0, true);
     let mut r = reading(24.0, 25.0);
     r.heat = Some(40.0);
     for t in 0..120 {
@@ -360,7 +360,7 @@ fn charging_without_a_machine_works_and_controls_are_refused() {
     let mut s = session(Vec::new());
     s.charge(0.0);
     assert_eq!(s.phase(), Phase::Roasting);
-    assert_eq!(s.set_control(Channel::Heat, 50.0), vec![Effect::Notice(Notice::NotConnected)]);
+    assert_eq!(s.set_control(0.0, Channel::Heat, 50.0), vec![Effect::Notice(Notice::NotConnected)]);
     s.next_stage(30.0);
     assert_eq!(s.view(31.0).t, 31.0);
 }
@@ -371,7 +371,7 @@ fn a_failed_write_reverts_the_control() {
     let mut r = reading(24.0, 25.0);
     r.heat = Some(20.0);
     s.on_reading(0.0, r);
-    s.set_control(Channel::Heat, 55.0);
+    s.set_control(0.0, Channel::Heat, 55.0);
     assert_eq!(s.controls().heat, 55.0);
     let out = s.write_failed(Channel::Heat, 55.0);
     assert_eq!(s.controls().heat, 20.0);
@@ -457,7 +457,7 @@ fn temperature_rules_are_not_rearmed_by_undo() {
 #[test]
 fn automations_say_so_when_the_roaster_is_gone() {
     let mut s = charged(vec![rule("dry", GUJI, on(EventType::DryEnd), vec![set(Channel::Heat, 60.0)])]);
-    s.on_connection(false);
+    s.on_connection(0.0, false);
     let out = s.next_stage(10.0);
     assert!(writes(&out).is_empty());
     assert!(out.contains(&Effect::Notice(Notice::NotConnected)));
@@ -467,17 +467,17 @@ fn automations_say_so_when_the_roaster_is_gone() {
 fn cooling_the_beans_turns_the_fan_on_where_there_is_one() {
     let mut without = charged(default_always_rules());
     assert!(writes(&without.drop_beans(60.0)).iter().all(|w| w.0 != Channel::Cooling));
-    assert!(writes(&without.cool_down()).iter().all(|w| w.0 != Channel::Cooling));
+    assert!(writes(&without.cool_down(0.0)).iter().all(|w| w.0 != Channel::Cooling));
 
     let mut specs = default_control_specs();
     specs.push(ControlSpec::switch(Channel::Cooling));
     let mut with = charged(default_always_rules());
     with.set_specs(specs);
     assert_eq!(writes(&with.drop_beans(60.0)).last(), Some(&(Channel::Cooling, 1.0)));
-    assert_eq!(writes(&with.cool_down()).last(), Some(&(Channel::Cooling, 1.0)));
+    assert_eq!(writes(&with.cool_down(0.0)).last(), Some(&(Channel::Cooling, 1.0)));
     assert_eq!(with.controls().cooling, 1.0);
     // Unknown after the link drops: assume off.
     with.write_confirmed(Channel::Cooling, 1.0);
-    with.on_connection(false);
+    with.on_connection(0.0, false);
     assert_eq!(with.controls().cooling, 0.0);
 }

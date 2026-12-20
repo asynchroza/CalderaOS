@@ -1,8 +1,10 @@
 // The home screen: idle → preheating → roasting → cooling.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "../ipc/api";
 import type { AppState } from "../ipc/bindings/AppState";
 import type { Library } from "../ipc/bindings/Library";
+import type { Profile } from "../ipc/bindings/Profile";
+import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
 import type { Sample } from "../ipc/bindings/Sample";
 import { RoastChart } from "../components/RoastChart";
 import { Confirm } from "../components/ui";
@@ -57,16 +59,42 @@ function useReference(id: string | null) {
   return reference;
 }
 
+/** The curve of the selected profile, as Rust draws it. */
+function useProfilePreview(profile: Profile | undefined) {
+  const [preview, setPreview] = useState<ProfilePreview | undefined>();
+  const key = profile?.curve ? JSON.stringify(profile) : null;
+  useEffect(() => {
+    setPreview(undefined);
+    let current = true;
+    if (key) api.profilePreview(JSON.parse(key))?.then((p) => current && setPreview(p), () => {});
+    return () => {
+      current = false;
+    };
+  }, [key]);
+  return preview;
+}
+
+/** Is the next sharp fall in bean temperature going to start the roast? */
+function waitingForCharge(s: AppState["session"]) {
+  return !!s.armed?.detect && s.bt != null && s.bt >= s.armed.chargeBt - 20;
+}
+
 function status(state: AppState, library: Library): [string, string] {
   const s = state.session;
   const unit = library.settings.unit;
+  if (waitingForCharge(s)) return ["Waiting for charge", "var(--warm)"];
+  if (s.follow) {
+    return s.follow.mode === "following"
+      ? [`Following ${s.follow.name} · ${roastStage(s.events)}`, "var(--prof)"]
+      : [`Manual · profile shown for reference · ${roastStage(s.events)}`, "var(--mu)"];
+  }
   switch (s.phase) {
     case "idle":
       if (!s.connected) return [state.connection === "disconnected" ? "Roaster not found" : "Looking for the roaster…", "var(--warm)"];
       return s.controls.heat > 0 ? [`Roaster connected, heater on at ${Math.round(s.controls.heat)}%`, "var(--warm)"] : ["Roaster connected, not heating", "var(--mu)"];
     case "preheating": {
       const eta = s.preheat?.ready ? "ready" : s.preheat?.etaS != null ? `about ${Math.max(1, Math.round(s.preheat.etaS / 60))} min` : null;
-      return [`Heating to ${temp(library.settings.preheat.target, unit, 0)}${eta ? ` · ${eta}` : ""}`, "var(--warm)"];
+      return [`Heating to ${temp(s.preheat?.target ?? library.settings.preheat.target, unit, 0)}${eta ? ` · ${eta}` : ""}`, "var(--warm)"];
     }
     case "roasting":
       return [roastStage(s.events), "var(--mu)"];
@@ -97,7 +125,15 @@ export function Roast() {
   const s = state.session;
   const unit = library.settings.unit;
   const before = s.phase === "idle" || s.phase === "preheating";
-  const reference = useReference(s.setup.referenceRoastId);
+  const profile = library.profiles.find((p) => p.id === s.setup.profileId && p.curve);
+  const preview = useProfilePreview(profile);
+  // A profile with a curve takes the place of its reference roast on the graph.
+  const reference = useReference(profile ? null : s.setup.referenceRoastId);
+  const heard = s.events.some((e) => e.type === "fc_start" && !e.estimated);
+  const tolerance = s.follow?.toleranceC ?? profile?.follow.toleranceC ?? 3;
+  const faded = s.follow ? s.follow.mode === "manual" : !s.armed;
+  const overlay = useMemo(() => preview && { preview, tolerance, faded, showFc: !heard }, [preview, tolerance, faded, heard]);
+  const deviation = s.follow?.deviation;
   const [statusText, statusColor] = status(state, library);
   const rulesOn = s.rules.filter((r) => r.status.state !== "off").length;
   const lost = !s.connected && !before;
@@ -115,7 +151,7 @@ export function Roast() {
       <section className="hero">
         <div>
           <div className="status-line" style={{ color: statusColor }}><span className="dot" style={{ background: statusColor }} />{statusText}</div>
-          <h1 className="h-display">{s.phase === "roasting" ? clock(s.t) : TITLES[s.phase]}</h1>
+          <h1 className="h-display">{s.phase === "roasting" ? clock(s.t) : waitingForCharge(s) ? "Ready" : TITLES[s.phase]}</h1>
         </div>
         <div className="metrics">
           <div><div className="mlabel"><span className="dot" style={{ background: "var(--bt)" }} />Bean</div><div className="metric">{temp(s.bt, unit)}</div></div>
@@ -124,6 +160,17 @@ export function Roast() {
             <div>
               <div className="mlabel"><span className="dot" style={{ background: "var(--ror)" }} />RoR</div>
               <div className="metric">{s.ror == null ? "—" : rateToUnit(s.ror, unit).toFixed(1)}<span className="muted" style={{ fontSize: 15, fontWeight: 500 }}> °/min</span></div>
+            </div>
+          )}
+          {deviation != null && (
+            <div>
+              <div className="mlabel"><span className="dot" style={{ width: 14, height: 6, borderRadius: 3, background: "var(--prof)", opacity: 0.5 }} />vs profile</div>
+              <div
+                className="metric"
+                style={{ color: Math.abs(deviation) <= tolerance ? "var(--prof)" : Math.abs(deviation) <= 2 * tolerance ? "var(--warm)" : "var(--danger)" }}
+              >
+                {deviation >= 0 ? "+" : "−"}{rateToUnit(Math.abs(deviation), unit).toFixed(1)}°
+              </div>
             </div>
           )}
         </div>
@@ -156,7 +203,8 @@ export function Roast() {
               <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
                 {SERIES.map(([key, name, color]) => (
                   <button type="button" key={key} className="chip" aria-pressed={show[key]} onClick={() => setShow((v) => ({ ...v, [key]: !v[key] }))}>
-                    <span style={{ width: 10, height: 3, borderRadius: 2, background: color }} />{name}
+                    <span style={{ width: 10, height: 3, borderRadius: 2, background: key === "ref" && profile ? "var(--prof)" : color }} />
+                    {key === "ref" && profile ? `Profile ± ${Math.round(rateToUnit(tolerance, unit))}°` : name}
                   </button>
                 ))}
               </div>
@@ -174,13 +222,25 @@ export function Roast() {
               events={s.events}
               ror={before ? [] : state.ror}
               reference={reference}
+              profile={overlay}
               live={s.phase === "roasting"}
               show={show}
             />
             {before && (
               <div className="overlay">
-                <div style={{ fontSize: 17, fontWeight: 600 }}>The graph starts when you press Charge</div>
-                <div className="small muted" style={{ marginTop: 4 }}>Press Space or tap Charge as the beans go in</div>
+                {s.armed?.autoDetect ? (
+                  <>
+                    <div style={{ fontSize: 17, fontWeight: 600 }}>The roast starts when the beans go in</div>
+                    <div className="small muted" style={{ marginTop: 4 }}>
+                      {s.armed.detect ? "CalderaOS spots the sudden bean-temperature drop. You can also press Charge now." : "Preheat first. CalderaOS then spots the beans going in."}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ fontSize: 17, fontWeight: 600 }}>The graph starts when you press Charge</div>
+                    <div className="small muted" style={{ marginTop: 4 }}>Press Space or tap Charge as the beans go in</div>
+                  </>
+                )}
               </div>
             )}
           </section>

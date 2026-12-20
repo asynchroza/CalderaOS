@@ -134,6 +134,10 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "is_false")]
     #[ts(optional, as = "Option<bool>")]
     pub auto: bool,
+    /// Worked out from the profile rather than seen or heard: first crack that was not tapped.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[ts(optional, as = "Option<bool>")]
+    pub estimated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
@@ -179,6 +183,48 @@ pub struct AutomationRun {
     pub rule_id: String,
     pub t: f64,
     pub actions: Vec<crate::rules::Action>,
+    /// Why these actions were not carried out: `following`, when a profile was driving.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub skipped: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ChargeSource {
+    Auto,
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FollowMode {
+    Following,
+    /// Taken over: the profile is shown for reference only.
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+pub struct Segment {
+    pub from: f64,
+    /// Empty only while the roast is running.
+    pub to: Option<f64>,
+    pub mode: FollowMode,
+}
+
+/// One control paused on its own while the rest kept following.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+pub struct PausedSpan {
+    pub channel: Channel,
+    pub from: f64,
+    pub to: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowLog {
+    pub segments: Vec<Segment>,
+    pub paused_channels: Vec<PausedSpan>,
 }
 
 pub const ROAST_FORMAT: &str = "calderaos.roast";
@@ -203,6 +249,12 @@ pub struct Roast {
     pub profile_id: Option<String>,
     #[serde(default)]
     pub reference_roast_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub charge_detected: Option<ChargeSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub follow: Option<FollowLog>,
     #[serde(default)]
     pub units: Units,
     pub events: Vec<Event>,

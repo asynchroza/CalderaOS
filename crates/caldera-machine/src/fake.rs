@@ -192,11 +192,22 @@ impl FakeRoaster {
         self.0.lock().expect("fake roaster lock")
     }
 
-    /// Beans go in: the probes start following the mock roast.
+    /// Beans go in: the probes start following the mock roast. Does nothing if they are already
+    /// in, so that the roast starting cannot restart it.
     pub fn charge(&self) {
         let mut s = self.state();
         s.advance();
-        s.charged = Some(s.clock);
+        if s.charged.is_none() || s.dropped {
+            s.charged = Some(s.clock);
+            s.dropped = false;
+        }
+    }
+
+    /// As if the beans never went in.
+    pub fn remove_beans(&self) {
+        let mut s = self.state();
+        s.advance();
+        s.charged = None;
         s.dropped = false;
     }
 

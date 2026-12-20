@@ -1,69 +1,28 @@
 // Rule sets, the rules in one of them, and where each would fire on a past roast.
 import { useEffect, useState } from "react";
 import * as api from "../ipc/api";
+import type { Profile } from "../ipc/bindings/Profile";
 import type { PreviewResult } from "../ipc/bindings/PreviewResult";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
-import type { RoastSummary } from "../ipc/bindings/RoastSummary";
 import type { Rule } from "../ipc/bindings/Rule";
 import { RoastChart } from "../components/RoastChart";
-import { Dialog, Switch } from "../components/ui";
+import { Switch } from "../components/ui";
 import { describeRule } from "../lib/describe";
-import { batchNumber, clock, shortDate } from "../lib/format";
-import { attempt, useStore } from "../store";
+import { batchNumber, clock, temp } from "../lib/format";
+import { attempt, useStore, type EditorRequest } from "../store";
+import { ProfileEditor } from "./profile/ProfileEditor";
+import { RoastPicker } from "./RoastPicker";
 import { RuleEditor } from "./RuleEditor";
 
 const newId = () => `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
-function RoastPicker({ title, roasts, askName, onPick, onClose }: {
-  title: string;
-  roasts: RoastSummary[];
-  askName: boolean;
-  onPick: (roastId: string, name: string) => void;
-  onClose: () => void;
-}) {
-  const [id, setId] = useState(roasts[0]?.id ?? "");
-  const [name, setName] = useState("");
-  const chosen = roasts.find((r) => r.id === id);
-  return (
-    <Dialog title={title} onClose={onClose}>
-      {roasts.length === 0 ? (
-        <p className="muted">Save a roast first. A profile follows the curve of a past roast.</p>
-      ) : (
-        <div className="stack" style={{ gap: 12 }}>
-          <label className="field">
-            Reference roast
-            <select className="sel" value={id} onChange={(e) => setId(e.target.value)}>
-              {roasts.map((r) => (
-                <option key={r.id} value={r.id}>{batchNumber(r.batch)} · {shortDate(r.startedAt)} · {r.coffee || "Unnamed"}</option>
-              ))}
-            </select>
-          </label>
-          {askName && (
-            <label className="field">
-              Name
-              <input className="input" value={name} placeholder={chosen?.coffee || "Profile name"} onChange={(e) => setName(e.target.value)} />
-            </label>
-          )}
-        </div>
-      )}
-      <div className="row" style={{ justifyContent: "flex-end", marginTop: 16 }}>
-        <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-        {chosen && (
-          <button type="button" className="btn on-s2" onClick={() => onPick(id, name.trim() || chosen.coffee || "New profile")}>
-            {askName ? "Create profile" : "Use this roast"}
-          </button>
-        )}
-      </div>
-    </Dialog>
-  );
-}
 
 export function Automations() {
   const library = useStore((s) => s.library)!;
   const selectedProfile = useStore((s) => s.state?.session.setup.profileId);
   const [setId, setSetId] = useState(selectedProfile ?? "always");
+  const editing = useStore((s) => s.editing);
   const [ruleId, setRuleId] = useState<string | null>(null);
-  const [picking, setPicking] = useState<"new" | "reference" | null>(null);
+  const [picking, setPicking] = useState(false);
   const [reference, setReference] = useState<RoastDetail | null>(null);
   const [preview, setPreview] = useState<PreviewResult[]>([]);
 
@@ -101,16 +60,33 @@ export function Automations() {
     setRuleId(r.id);
   };
 
+  const about = (p: Profile) => {
+    const end = p.curve?.points[p.curve.points.length - 1];
+    if (end) return `Curve · ${clock(end.t)} · ${temp(end.bt, unit, 0)}`;
+    const r = library.roasts.find((x) => x.id === p.referenceRoastId);
+    return r ? `Reference ${batchNumber(r.batch)} · ${clock(r.totalS)}` : "Reference roast missing";
+  };
+  const edit = (request: EditorRequest) => useStore.setState({ editing: request });
   const sets = [
     { id: "safety", name: "Safety", meta: "Always on, every roast" },
     { id: "always", name: "Every roast", meta: "Runs with or without a profile" },
-    ...library.profiles.map((p) => {
-      const r = library.roasts.find((x) => x.id === p.referenceRoastId);
-      return { id: p.id, name: p.name, meta: r ? `Reference ${batchNumber(r.batch)} · ${clock(r.totalS)}` : "Reference roast missing" };
-    }),
+    ...library.profiles.map((p) => ({ id: p.id, name: p.name, meta: about(p) })),
   ];
   const current = sets.find((s) => s.id === setId) ?? sets[1];
   const batch = reference ? batchNumber(reference.roast.batch) : "";
+
+  if (editing) {
+    return (
+      <ProfileEditor
+        key={editing.profileId ?? editing.roastId ?? "new"}
+        request={editing}
+        onClose={(savedId) => {
+          useStore.setState({ editing: null });
+          if (savedId) setSetId(savedId);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="page">
@@ -126,7 +102,7 @@ export function Automations() {
               </button>
             </div>
           ))}
-          <button type="button" className="set muted" style={{ fontWeight: 600, marginTop: 6 }} onClick={() => setPicking("new")}>+ New profile from a past roast</button>
+          <button type="button" className="set muted" style={{ fontWeight: 600, marginTop: 6 }} onClick={() => edit({})}>+ New profile</button>
         </aside>
 
         <main className="mid">
@@ -142,7 +118,14 @@ export function Automations() {
                       : "These rules run on every roast, whatever profile is selected."}
                 </div>
               </div>
-              {profile && <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} onClick={() => setPicking("reference")}>Change reference</button>}
+              {profile && (
+                <>
+                  <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} onClick={() => edit({ profileId: profile.id })}>
+                    {profile.curve ? "Edit profile" : "Add a curve"}
+                  </button>
+                  <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} onClick={() => setPicking(true)}>Change reference</button>
+                </>
+              )}
             </div>
             {reference ? (
               <>
@@ -212,17 +195,15 @@ export function Automations() {
         </aside>
       </div>
 
-      {picking && (
+      {picking && profile && (
         <RoastPicker
-          title={picking === "new" ? "New profile from a past roast" : "Change reference"}
+          title="Change reference"
           roasts={library.roasts}
-          askName={picking === "new"}
-          onClose={() => setPicking(null)}
-          onPick={(roastId, name) => {
-            setPicking(null);
-            if (picking === "new") {
-              void attempt(api.createProfile(roastId, name)).then((p) => p && setSetId(p.id));
-            } else if (profile) void attempt(api.updateProfile({ ...profile, referenceRoastId: roastId }));
+          confirm="Use this roast"
+          onClose={() => setPicking(false)}
+          onPick={(referenceRoastId) => {
+            setPicking(false);
+            void attempt(api.saveProfile({ ...profile, referenceRoastId }));
           }}
         />
       )}

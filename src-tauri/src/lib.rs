@@ -3,6 +3,7 @@
 mod speech;
 
 use caldera_app::*;
+use caldera_core::profile::ProfilePreview;
 use caldera_core::quick::Setting;
 use caldera_core::rules::Rule;
 use caldera_core::settings::Settings;
@@ -46,14 +47,19 @@ fn save_rules(backend: State<Backend>, set: String, rules: Vec<Rule>) -> Out<()>
     backend.call(move |a| a.save_rules(&set, rules))?
 }
 
-#[tauri::command(async, rename_all = "snake_case")]
-fn create_profile(backend: State<Backend>, roast_id: String, name: String) -> Out<Profile> {
-    backend.call(move |a| a.create_profile(&roast_id, &name))?
+#[tauri::command(async)]
+fn save_profile(backend: State<Backend>, profile: Profile) -> Out<Profile> {
+    backend.call(|a| a.save_profile(profile))?
 }
 
 #[tauri::command(async)]
-fn update_profile(backend: State<Backend>, profile: Profile) -> Out<()> {
-    backend.call(|a| a.update_profile(profile))?
+fn profile_preview(backend: State<Backend>, profile: Profile) -> Out<ProfilePreview> {
+    backend.call(move |a| a.profile_preview(&profile))?
+}
+
+#[tauri::command(async, rename_all = "snake_case")]
+fn profile_from_roast(backend: State<Backend>, roast_id: String) -> Out<Profile> {
+    backend.call(move |a| a.profile_from_roast(&roast_id))?
 }
 
 #[tauri::command(async)]
@@ -202,8 +208,9 @@ pub fn run() {
             dispatch,
             save_settings,
             save_rules,
-            create_profile,
-            update_profile,
+            save_profile,
+            profile_preview,
+            profile_from_roast,
             roast_detail,
             update_roast,
             preview_rules,

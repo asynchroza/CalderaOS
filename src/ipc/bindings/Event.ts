@@ -9,4 +9,8 @@ t: number,
 /**
  * Bean temperature at that moment. `None` if there was no reading.
  */
-bt: number | null, auto?: boolean, };
+bt: number | null, auto?: boolean, 
+/**
+ * Worked out from the profile rather than seen or heard: first crack that was not tapped.
+ */
+estimated?: boolean, };
