@@ -10,6 +10,7 @@ import { Help } from "../screens/Help";
 import { History } from "../screens/History";
 import { Roast } from "../screens/Roast";
 import { Settings } from "../screens/Settings";
+import { MachinePill } from "./MachinePill";
 import { send, useStore } from "../store";
 
 const TABS = [
@@ -77,9 +78,6 @@ function LivePill({ away }: { away: boolean }) {
 
 function Header({ active }: { active: string }) {
   const state = useStore((s) => s.state)!;
-  const library = useStore((s) => s.library)!;
-  const machine = library.machines.find((m) => m.id === library.settings.machine?.id);
-  const dot = state.connection === "connected" ? "var(--on)" : state.connection === "disconnected" ? "var(--danger)" : "var(--warm)";
   const busy = state.session.phase !== "idle";
 
   return (
@@ -96,11 +94,7 @@ function Header({ active }: { active: string }) {
       <span className="grow" />
       <LivePill away={active !== "/"} />
       {state.simulated && <span className="badge">Simulated roaster</span>}
-      <span className="machine" title={state.endpoint ?? undefined}>
-        <span className="dot" style={{ background: dot }} />
-        {machine?.name ?? "Roaster"}
-        <span className="sr-only">: {state.connection}</span>
-      </span>
+      <MachinePill />
     </header>
   );
 }

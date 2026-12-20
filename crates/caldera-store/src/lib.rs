@@ -6,7 +6,7 @@ use caldera_core::maths::phases;
 use caldera_core::model::*;
 pub use caldera_core::profile::Profile;
 use caldera_core::rules::{default_always_rules, default_safety_rule, Rule, SET_ALWAYS, SET_SAFETY};
-use caldera_core::settings::{MachineConfig, Settings};
+use caldera_core::settings::{CooldownSettings, MachineConfig, Settings};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Write};
@@ -56,6 +56,9 @@ struct MachineFile {
     #[serde(flatten)]
     config: MachineConfig,
     preheat: Controls,
+    /// Absent in files written before cool down existed.
+    #[serde(default)]
+    cooldown: Option<CooldownSettings>,
 }
 
 #[derive(Debug, Clone)]
@@ -156,6 +159,7 @@ impl Store {
             if let Some(file) = read_json::<MachineFile>(&self.machine_path(&m.id)?)? {
                 s.machine = Some(file.config);
                 s.preheat = file.preheat;
+                s.cooldown = file.cooldown.unwrap_or(s.cooldown);
             }
         }
         s.sanitise();
@@ -164,7 +168,7 @@ impl Store {
 
     pub fn save_settings(&self, s: &Settings) -> io::Result<()> {
         if let Some(config) = &s.machine {
-            let file = MachineFile { config: config.clone(), preheat: s.preheat };
+            let file = MachineFile { config: config.clone(), preheat: s.preheat, cooldown: Some(s.cooldown) };
             write_json(&self.machine_path(&config.id)?, &file)?;
         }
         write_json(&self.root.join("settings.json"), s)

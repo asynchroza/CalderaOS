@@ -19,7 +19,7 @@ with one JSON file and no code. `roasters/kaleido-m2-lite.json` is a complete ex
 | `beanTemp`, `airTemp` | Bean, Air | the two probes, °C |
 | `heat`, `air`, `drum` | Heat, Air, Drum | 0–100 % |
 | `target` | Target | °C, at most 300 |
-| `cooling` | Cooling fan | 0 off, 1 on |
+| `cooling` | Cooling tray fan | 0 off, 1 on |
 
 Leave out what your roaster does not have. The app shows only what the file lists.
 

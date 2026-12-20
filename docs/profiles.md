@@ -32,7 +32,7 @@ leaves the controls to you.
 | Change Heat, Air or Drum | Only that control pauses. **Follow again** on its row hands it back |
 | **Take over** | The plan stops: all three controls keep their values |
 | **Follow profile again** | The plan resumes from now. Missed steps are not replayed |
-| **Cool down** | Takes over, then cools |
+| **Cool down machine**, in the machine panel | Takes over, turns the heat off, then eases Air and Drum down |
 | Tap **First crack** | Records the real time, replacing any estimate |
 | **Drop now** | Ends the roast. CalderaOS never drops for you |
 
@@ -82,7 +82,7 @@ before the fall began, not the moment the fall was noticed.
 | Safety rules override the profile | A plan must not defeat a safety limit | spec |
 | Other rules cannot set a control the plan is driving. The roast file records them as skipped | Two things must not fight over one control | spec |
 | If Target is below the drop temperature + 10 °C, it is raised to drop + 20 °C | Some roasters, including the Kaleido, stop heating at Target | build |
-| Cool down takes over from the profile | Otherwise the plan would turn the heat back on | build |
+| Cool down machine takes over from the profile | Otherwise the plan would turn the heat back on | build |
 | A roast recovered after a restart does not resume following | The app should not start heating by itself | build |
 | If Bluetooth or USB disconnects during a roast, the profile stops. Nothing is sent after reconnecting until you press **Follow profile again** | Connecting never heats or changes a control | build |
 | `maxHeat` in the profile file caps planned Heat as well as Auto (the editor has no field for it) | One limit for both | spec for Auto, build for planned |
@@ -140,7 +140,7 @@ Stay beside it, and quit HiBean first.
 
 1. Leave the roaster empty. Use a copy of a profile with no Auto steps and lower the heat values.
 2. Preheat, then press **Charge now**. Check that each step reaches the machine at its time.
-3. Try pausing one control, **Take over**, **Follow profile again** and **Cool down**.
+3. Try pausing one control, **Take over**, **Follow profile again** and **Cool down machine**.
 4. Switch Bluetooth off during the roast, then on. The profile should stay stopped until you
    press **Follow profile again**.
 5. Open the lid while preheating. No roast should start, or it should cancel within 20 s.

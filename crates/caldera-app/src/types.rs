@@ -80,7 +80,11 @@ pub enum Intent {
     Quick {
         command: String,
     },
-    CoolDown,
+    /// Cool the machine itself. The beans are cooled in the tray, by the `Cooling` channel.
+    StartMachineCooldown,
+    StopMachineCooldown,
+    RetryMachineCooldown,
+    ResetCooldownSettings,
     FirstCrack,
     TakeOver,
     FollowAgain,

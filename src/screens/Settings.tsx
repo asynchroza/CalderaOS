@@ -8,6 +8,7 @@ import type { Setting } from "../ipc/bindings/Setting";
 import type { Settings as SettingsData } from "../ipc/bindings/Settings";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { BluetoothFinder } from "../components/BluetoothFinder";
+import { CooldownSettings } from "../components/CooldownSettings";
 import { MachineProblems } from "../components/MachineProblems";
 import { VoiceSettings } from "../components/VoiceSettings";
 import { Confirm, ControlRow, GramStepper, Segmented, Switch } from "../components/ui";
@@ -40,7 +41,7 @@ function QuickButtons({ buttons, unit, onSave }: { buttons: QuickButton[]; unit:
     <>
       <div className="card rows">
         <div>
-          <span className="t2">Shown under the graph while roasting. Hidden when you have none. Codes: H heat, A air, D drum, T target, followed by a number. B also means heat. C1 and C0 turn the cooling fan on and off.</span>
+          <span className="t2">Shown under the graph while roasting. Hidden when you have none. Codes: H heat, A air, D drum, T target, followed by a number. B also means heat. C1 and C0 turn the cooling tray fan on and off.</span>
         </div>
         {drafts.map((d, i) => (
           <div key={i}>
@@ -86,7 +87,7 @@ export function Settings() {
       <div className="settings">
         <h1 className="h1" style={{ fontSize: 36 }}>Settings</h1>
 
-        <section>
+        <section id="machine">
           <h2 className="h3">Machine</h2>
           <MachineProblems problems={library.machineProblems} />
           <div className="card rows">
@@ -130,6 +131,8 @@ export function Settings() {
             </div>
           </div>
         </section>
+
+        <CooldownSettings settings={s.cooldown} unit={s.unit} onChange={(cooldown) => update({ cooldown })} />
 
         <section>
           <h2 className="h3">Preheat</h2>

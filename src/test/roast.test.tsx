@@ -63,7 +63,7 @@ describe("Roast screen", () => {
     arrange(appState({ phase: "roasting", nextStage: "drop", controls: { heat: 40, air: 30, drum: 60, target: 250, cooling: 1 } }));
     show();
     const buttons = screen.getAllByRole("button");
-    const fan = screen.getByRole("button", { name: "Stop cooling fan" });
+    const fan = screen.getByRole("button", { name: "Stop cooling tray fan" });
     expect(buttons.indexOf(fan)).toBe(buttons.indexOf(screen.getByRole("button", { name: /^Drop/ })) + 1);
     expect(fan.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(fan);

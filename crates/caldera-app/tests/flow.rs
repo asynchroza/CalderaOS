@@ -272,3 +272,32 @@ fn asking_again_for_the_roaster_in_use_keeps_the_link() {
         assert_eq!((state.connection, state.session.controls.drum), (ConnectionState::Connected, 35.0));
     }
 }
+
+#[test]
+fn saving_a_roast_can_start_a_cool_down_of_the_machine() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _events) = start(dir.path());
+    connect(&app);
+    let mut settings = app.call(|a| a.snapshot().library.settings).unwrap();
+    settings.cooldown.auto_after_save = true;
+    app.call(move |a| a.save_settings(settings)).unwrap().unwrap();
+
+    send(&app, Intent::TogglePreheat);
+    wait(&app, "a hot drum", |s| s.session.bt.is_some_and(|bt| bt > 190.0));
+    send(&app, Intent::Charge);
+    send(&app, Intent::Drop);
+    send(&app, Intent::Save);
+    wait(&app, "cooling", |s| s.session.cooldown.is_some() && s.session.controls.heat == 0.0);
+    wait(&app, "everything off", |s| {
+        let c = s.session.controls;
+        s.session.cooldown.is_none() && (c.heat, c.air, c.drum) == (0.0, 0.0, 0.0)
+    });
+
+    // The settings stay with the machine, and survive a restart.
+    drop(app);
+    let (app, _events) = start(dir.path());
+    let kept = app.call(|a| a.snapshot().library.settings.cooldown).unwrap();
+    assert!(kept.auto_after_save);
+    send(&app, Intent::ResetCooldownSettings);
+    assert!(!app.call(|a| a.snapshot().library.settings.cooldown.auto_after_save).unwrap());
+}

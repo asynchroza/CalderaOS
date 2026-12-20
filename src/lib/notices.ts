@@ -34,6 +34,16 @@ export function noticeText(n: Notice, unit: TempUnit): { text: string; danger: b
       return info(`Preheat ready · ${temp(n.target, unit, 0)}`);
     case "preheat_timed_out":
       return info("Preheat stopped because nobody charged");
+    case "cooldown_started":
+      return info("Cooling down · Heat off");
+    case "cooldown_stopped":
+      return info(`Cooling stopped · Air ${Math.round(n.air)}% and Drum ${Math.round(n.drum)}% left as they are`);
+    case "cooldown_interrupted":
+      return info(`Cooling stopped · you changed ${CHANNELS[n.channel]}`);
+    case "cooldown_done":
+      return info("Machine cooled · Heat, Air and Drum off");
+    case "cooldown_stalled":
+      return bad("The roaster isn't responding to cooling commands");
     case "quick_applied":
       return info(`${n.command} applied`);
     case "write_failed":

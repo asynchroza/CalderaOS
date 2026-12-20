@@ -533,10 +533,10 @@ fn take_over_and_follow_again() {
 }
 
 #[test]
-fn cool_down_takes_over_so_the_heat_stays_off() {
+fn cooling_the_machine_takes_over_so_the_heat_stays_off() {
     let mut rig = following();
     rig.follow_to(200.0);
-    let effects = rig.s.cool_down(rig.now);
+    let effects = rig.s.start_cooldown(rig.now);
     rig.take(effects);
     rig.follow_to(260.0);
     assert_eq!(rig.controls().0, 0.0);

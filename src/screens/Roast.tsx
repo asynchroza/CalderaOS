@@ -82,6 +82,10 @@ function waitingForCharge(s: AppState["session"]) {
 function status(state: AppState, library: Library): [string, string] {
   const s = state.session;
   const unit = library.settings.unit;
+  if (s.cooldown) {
+    const { air, drum } = s.controls;
+    return [`Cooling down · Heat off · Air ${Math.round(air)}% · Drum ${Math.round(drum)}%`, "var(--et)"];
+  }
   if (waitingForCharge(s)) return ["Waiting for charge", "var(--warm)"];
   if (s.follow) {
     return s.follow.mode === "following"
@@ -91,7 +95,8 @@ function status(state: AppState, library: Library): [string, string] {
   switch (s.phase) {
     case "idle":
       if (!s.connected) return [state.connection === "disconnected" ? "Roaster not found" : "Looking for the roaster…", "var(--warm)"];
-      return s.controls.heat > 0 ? [`Roaster connected, heater on at ${Math.round(s.controls.heat)}%`, "var(--warm)"] : ["Roaster connected, not heating", "var(--mu)"];
+      if (s.controls.heat > 0) return [`Roaster connected, heater on at ${Math.round(s.controls.heat)}%`, "var(--warm)"];
+      return s.hot ? ["Roaster connected, not heating · still hot", "var(--warm)"] : ["Roaster connected, not heating", "var(--mu)"];
     case "preheating": {
       const eta = s.preheat?.ready ? "ready" : s.preheat?.etaS != null ? `about ${Math.max(1, Math.round(s.preheat.etaS / 60))} min` : null;
       return [`Heating to ${temp(s.preheat?.target ?? library.settings.preheat.target, unit, 0)}${eta ? ` · ${eta}` : ""}`, "var(--warm)"];
@@ -151,7 +156,7 @@ export function Roast() {
       <section className="hero">
         <div>
           <div className="status-line" style={{ color: statusColor }}><span className="dot" style={{ background: statusColor }} />{statusText}</div>
-          <h1 className="h-display">{s.phase === "roasting" ? clock(s.t) : waitingForCharge(s) ? "Ready" : TITLES[s.phase]}</h1>
+          <h1 className="h-display">{s.phase === "roasting" ? clock(s.t) : waitingForCharge(s) ? "Ready" : s.cooldown ? "Cooling" : TITLES[s.phase]}</h1>
         </div>
         <div className="metrics">
           <div><div className="mlabel"><span className="dot" style={{ background: "var(--bt)" }} />Bean</div><div className="metric">{temp(s.bt, unit)}</div></div>

@@ -173,6 +173,8 @@ interface DialogProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** A question that must be answered: Esc or a click outside it says no. */
+  alert?: boolean;
 }
 
 /** Put away while its tab is hidden: a modal left open there would block the whole app unseen. */
@@ -180,14 +182,31 @@ export function Dialog(props: DialogProps) {
   return useViewActive() ? <Modal {...props} /> : null;
 }
 
-function Modal({ title, onClose, children }: DialogProps) {
+function Modal({ title, onClose, children, alert }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal?.();
   }, []);
   return (
-    <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <dialog
+      ref={ref}
+      role={alert ? "alertdialog" : undefined}
+      aria-label={title}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      // Kept from whatever the dialog opened over, which would close along with it.
+      onKeyDown={(e) => {
+        if (!alert || e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}
+      onClick={(e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        const outside = e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
+        if (alert && e.target === e.currentTarget && outside) onClose();
+      }}
+    >
       <h2 className="h3" style={{ marginBottom: 12 }}>{title}</h2>
       {children}
     </dialog>

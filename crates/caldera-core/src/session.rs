@@ -1,6 +1,7 @@
 //! The roast state machine. Pure: every method takes the current time in seconds
 //! from any monotonic clock and returns the side effects the caller must carry out.
 
+use crate::cooldown;
 use crate::follow::{
     ChargeDetector, DropDue, DropReason, Follow, HeatInput, HeatPercent, Recent, CHARGE_WINDOW_C, DROP_REPEAT_S,
     RECOVERY_C, RECOVERY_S,
@@ -116,6 +117,18 @@ pub enum Notice {
         target: f64,
     },
     PreheatTimedOut,
+    CooldownStarted,
+    /// Stop cooling was pressed; Air and Drum are where they were.
+    CooldownStopped {
+        air: f64,
+        drum: f64,
+    },
+    /// A change made by hand ended the cool down.
+    CooldownInterrupted {
+        channel: Channel,
+    },
+    CooldownDone,
+    CooldownStalled,
     QuickApplied {
         command: String,
     },
@@ -216,6 +229,19 @@ pub struct DropView {
     pub bt: f64,
 }
 
+/// The machine being cooled.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CooldownView {
+    pub start_c: f64,
+    pub finish_c: f64,
+    /// 0..1 of the way from the starting air temperature to the finish.
+    pub progress: f64,
+    pub eta_s: Option<f64>,
+    /// The roaster is not reporting back what it was sent.
+    pub stalled: bool,
+}
+
 /// A roast that is following a profile, or was until it was taken over.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -269,6 +295,11 @@ pub struct SessionView {
     pub notes: String,
     pub armed: Option<ArmedView>,
     pub follow: Option<FollowView>,
+    /// Connected, idle enough and above the temperature that counts as hot.
+    pub hot: bool,
+    /// The machine is warm enough for a cool down to do anything.
+    pub can_cool_down: bool,
+    pub cooldown: Option<CooldownView>,
 }
 
 /// An automatic charge that may yet turn out to be a false alarm.
@@ -307,6 +338,8 @@ pub struct Session {
     charge_detected: Option<ChargeSource>,
     detector: ChargeDetector,
     unproven: Option<Unproven>,
+    /// Cooling the machine, alongside whatever phase the roast is in.
+    cooldown: Option<cooldown::Run>,
 }
 
 impl Session {
@@ -341,6 +374,7 @@ impl Session {
             charge_detected: None,
             detector: ChargeDetector::default(),
             unproven: None,
+            cooldown: None,
         }
     }
 
@@ -424,6 +458,8 @@ impl Session {
             self.confirmed.cooling = 0.0;
             // Cancelling a charge would write the preheat settings on reconnect.
             self.unproven = None;
+            // Not picked up again: connecting never changes a control.
+            self.cooldown = None;
             if self.following() {
                 self.take_over(now);
                 out.push(Effect::Notice(Notice::FollowStopped));
@@ -464,6 +500,7 @@ impl Session {
             }
             Phase::Cooling => self.evaluate(Scope::Cooling, None, self.dropped_at - self.charged_at, &mut out),
         }
+        self.drive_cooldown(now, r.et, &mut out);
         out
     }
 
@@ -477,6 +514,9 @@ impl Session {
 
     pub fn write_confirmed(&mut self, channel: Channel, value: f64) {
         self.confirmed.set(channel, value);
+        if let Some(run) = self.cooldown.as_mut() {
+            run.answered(channel);
+        }
         if self.pending.get(&channel) == Some(&value) {
             self.pending.remove(&channel);
         }
@@ -489,6 +529,10 @@ impl Session {
             return Vec::new();
         }
         self.pending.remove(&channel);
+        // A cool down sends again by itself, and says so only once that has not worked.
+        if self.cooldown.is_some() && cooldown::owns(channel) {
+            return Vec::new();
+        }
         vec![Effect::Notice(Notice::WriteFailed { channel })]
     }
 
@@ -594,7 +638,11 @@ impl Session {
             return out;
         }
         let t = now - self.charged_at;
-        let Some(follow) = self.follow.as_mut().filter(|f| f.mode == FollowMode::Manual) else { return out };
+        if self.follow.as_ref().is_none_or(|f| f.mode != FollowMode::Manual) {
+            return out;
+        }
+        self.interrupt_cooldown(Channel::Heat, &mut out);
+        let Some(follow) = self.follow.as_mut() else { return out };
         follow.mode = FollowMode::Following;
         follow.auto = Box::new(HeatPercent::default());
         self.follow_log.mode(round1(t), FollowMode::Following);
@@ -637,6 +685,8 @@ impl Session {
         match self.phase {
             Phase::Idle if !self.connected => out.push(Effect::Notice(Notice::NotConnected)),
             Phase::Idle => {
+                // The user clearly wants heat.
+                self.cooldown = None;
                 self.phase = Phase::Preheating;
                 self.preheat = Some(Preheat {
                     started: now,
@@ -663,6 +713,9 @@ impl Session {
         if !self.connected {
             out.push(Effect::Notice(Notice::NotConnected));
         } else {
+            if cooldown::owns(channel) {
+                self.interrupt_cooldown(channel, &mut out);
+            }
             self.pause_for_hand(now, channel, &mut out);
             self.write(channel, value, &mut out);
         }
@@ -678,6 +731,9 @@ impl Session {
             return vec![Effect::Notice(Notice::NotConnected)];
         }
         let mut out = Vec::new();
+        if let Some(s) = settings.iter().find(|s| cooldown::owns(s.channel)) {
+            self.interrupt_cooldown(s.channel, &mut out);
+        }
         for s in settings {
             self.pause_for_hand(now, s.channel, &mut out);
             self.write(s.channel, s.value, &mut out);
@@ -686,19 +742,71 @@ impl Session {
         out
     }
 
-    /// Also takes over from a profile, which would otherwise turn the heat back on.
-    pub fn cool_down(&mut self, now: f64) -> Vec<Effect> {
+    // ----- cooling the machine -----
+
+    /// Heat off at once, then Air and Drum eased down until the machine is cool. A roast being
+    /// recorded carries on; only the plan and the automations stop setting controls.
+    pub fn start_cooldown(&mut self, now: f64) -> Vec<Effect> {
         let mut out = Vec::new();
+        if self.cooldown.is_some() {
+            return out;
+        }
         if !self.connected {
             out.push(Effect::Notice(Notice::NotConnected));
             return out;
         }
-        out.extend(self.take_over(now));
-        let cooling = [(Channel::Heat, 0.0), (Channel::Air, 100.0), (Channel::Drum, 100.0), (Channel::Cooling, 1.0)];
-        for (c, v) in cooling {
-            self.write(c, v, &mut out);
+        let Some((_, et)) = self.live.filter(|l| l.1 > self.settings.cooldown.finish_c) else { return out };
+        if self.phase == Phase::Preheating {
+            self.phase = Phase::Idle;
+            self.preheat = None;
+            self.detector.clear();
         }
+        out.extend(self.take_over(now));
+        // A charge that turned out false would bring the preheat heat back.
+        self.unproven = None;
+        self.cooldown = Some(cooldown::Run::new(self.settings.cooldown, &self.specs, self.controls(), et));
+        out.push(Effect::Notice(Notice::CooldownStarted));
+        self.drive_cooldown(now, et, &mut out);
         out
+    }
+
+    /// Heat stays off; Air and Drum are left where they are rather than slammed off.
+    pub fn stop_cooldown(&mut self) -> Vec<Effect> {
+        let c = self.controls();
+        let stopped = self.cooldown.take().map(|_| Notice::CooldownStopped { air: c.air, drum: c.drum });
+        stopped.into_iter().map(Effect::Notice).collect()
+    }
+
+    pub fn retry_cooldown(&mut self) {
+        if let Some(run) = self.cooldown.as_mut() {
+            run.retry();
+        }
+    }
+
+    fn interrupt_cooldown(&mut self, channel: Channel, out: &mut Vec<Effect>) {
+        if self.cooldown.take().is_some() {
+            out.push(Effect::Notice(Notice::CooldownInterrupted { channel }));
+        }
+    }
+
+    fn drive_cooldown(&mut self, now: f64, et: f64, out: &mut Vec<Effect>) {
+        let confirmed = self.confirmed;
+        let held: Vec<Channel> = PLANNED.into_iter().filter(|&c| self.safety_holds(c)).collect();
+        let Some(run) = self.cooldown.as_mut() else { return };
+        run.reading(now, et);
+        if run.done(confirmed) {
+            self.cooldown = None;
+            out.push(Effect::Notice(Notice::CooldownDone));
+            return;
+        }
+        let was_stalled = run.stalled;
+        let write = run.next_write(now, confirmed, &held);
+        if run.stalled && !was_stalled {
+            out.push(Effect::Notice(Notice::CooldownStalled));
+        }
+        if let Some((channel, value)) = write {
+            self.write(channel, value, out);
+        }
     }
 
     // ----- finishing -----
@@ -833,6 +941,20 @@ impl Session {
             notes: self.notes.clone(),
             armed: self.armed_view(),
             follow: self.follow_view(t),
+            hot: self.connected
+                && self.phase != Phase::Roasting
+                && self.cooldown.is_none()
+                && self.live.is_some_and(|l| l.1 >= self.settings.cooldown.hot_c),
+            can_cool_down: self.connected
+                && self.cooldown.is_none()
+                && self.live.is_some_and(|l| l.1 > self.settings.cooldown.finish_c),
+            cooldown: self.cooldown.as_ref().map(|run| CooldownView {
+                start_c: run.start_c(),
+                finish_c: run.finish_c(),
+                progress: run.progress,
+                eta_s: run.eta_s(),
+                stalled: run.stalled,
+            }),
         }
     }
 
@@ -949,6 +1071,7 @@ impl Session {
     fn start_roast(&mut self, now: f64, source: ChargeSource, since: &[Recent], out: &mut Vec<Effect>) {
         let follow = self.followable_profile().cloned().and_then(Follow::new);
         let preheat = self.preheat.take();
+        self.cooldown = None;
         self.phase = Phase::Roasting;
         self.tracker = Tracker::default();
         self.charged_at = since.first().map_or(now, |r| r.now);
@@ -1018,7 +1141,9 @@ impl Session {
     fn safety_holds(&self, channel: Channel) -> bool {
         self.rules
             .iter()
-            .filter(|r| r.is_safety() && self.tracker.engine.is_latched(&r.id))
+            .filter(|r| {
+                r.is_safety() && (self.tracker.engine.is_latched(&r.id) || self.standby.engine.is_latched(&r.id))
+            })
             .any(|r| r.actions.iter().any(|a| matches!(a, Action::Set { channel: c, .. } if *c == channel)))
     }
 
@@ -1239,19 +1364,30 @@ impl Session {
     }
 
     /// Carries out what fired. A rule may not set a control the plan is driving, except a
-    /// safety rule, which always wins.
+    /// safety rule, which always wins. While the machine is being cooled, automations still
+    /// alert but set nothing, and nothing turns the heat on.
     fn apply(&mut self, firings: Vec<Firing>, out: &mut Vec<Effect>) {
         // Later actions win when two rules set the same control in one evaluation.
         let mut writes: Vec<(Channel, f64)> = Vec::new();
         for mut firing in firings {
             let safety = firing.rule.is_safety();
+            let cooling_down = self.cooldown.is_some();
             let driven = |action: &Action| {
+                if let Action::Set { channel, value } = action {
+                    // The bean tray fan is not part of cooling the machine.
+                    let paused = !safety && *channel != Channel::Cooling;
+                    let heats = *channel == Channel::Heat && *value > 0.0;
+                    if cooling_down && (paused || heats) {
+                        return true;
+                    }
+                }
                 let following = self.follow.as_ref().filter(|_| !safety && self.phase == Phase::Roasting);
                 matches!(action, Action::Set { channel, .. } if following.is_some_and(|f| f.drives(*channel)))
             };
             let (skipped, run): (Vec<Action>, Vec<Action>) = firing.rule.actions.iter().cloned().partition(driven);
             if !skipped.is_empty() {
-                self.log_skipped(&firing.rule.id, firing.t, skipped, &run);
+                let why = if cooling_down { "cooling down" } else { "following" };
+                self.log_skipped(&firing.rule.id, firing.t, why, skipped, &run);
                 if run.is_empty() {
                     continue;
                 }
@@ -1283,11 +1419,11 @@ impl Session {
         }
     }
 
-    /// Splits the record of a firing into what ran and what the plan kept it from doing.
-    fn log_skipped(&mut self, rule_id: &str, t: f64, skipped: Vec<Action>, run: &[Action]) {
+    /// Splits the record of a firing into what ran and what was kept from it.
+    fn log_skipped(&mut self, rule_id: &str, t: f64, why: &str, skipped: Vec<Action>, run: &[Action]) {
         let runs = &mut self.tracker.automations_run;
         let Some(i) = runs.iter().rposition(|r| r.rule_id == rule_id && r.t == t) else { return };
-        let skipped = AutomationRun { rule_id: rule_id.into(), t, actions: skipped, skipped: Some("following".into()) };
+        let skipped = AutomationRun { rule_id: rule_id.into(), t, actions: skipped, skipped: Some(why.into()) };
         if run.is_empty() {
             runs[i] = skipped;
         } else {

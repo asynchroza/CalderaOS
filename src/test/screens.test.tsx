@@ -135,7 +135,7 @@ describe("Automations", () => {
     const fan = { ...library.rules[1], actions: [{ type: "set" as const, channel: "cooling" as const, value: 1 }] };
     arrange(appState(), { ...library, rules: [library.rules[0], fan] });
     show(<Automations />);
-    expect(screen.queryByRole("button", { name: "Raise Cooling fan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Raise Cooling tray fan" })).toBeNull();
     click("Off");
     expect(calls("save_rules")[0].rules[0].actions).toEqual([{ type: "set", channel: "cooling", value: 0 }]);
   });
@@ -154,10 +154,10 @@ describe("Cooling fan", () => {
   it("is a button on the Roast screen and is left out of the preheat values", () => {
     arrange();
     show(<Roast />);
-    click("Start cooling fan");
+    click("Start cooling tray fan");
     expect(intents()).toEqual([{ type: "set_control", channel: "cooling", value: 1 }]);
     click("Preheat settings");
-    expect(screen.queryByRole("group", { name: "Cooling fan" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Cooling tray fan" })).toBeNull();
   });
 });
 

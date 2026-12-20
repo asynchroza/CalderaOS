@@ -19,6 +19,7 @@ export const settings: Settings = {
   preheatTimeoutMin: 20,
   quickButtons: [{ label: "Heat 60", command: "H60" }],
   speech: { enabled: false, voice: "", cues: {} },
+  cooldown: { finishC: 50, hotC: 60, airStart: 100, airMin: 30, drumStart: null, drumMin: 20, askDuringRoast: true, autoAfterSave: false },
 };
 
 export const safetyRule: Rule = {
@@ -92,6 +93,9 @@ export function appState(session: Partial<SessionView> = {}, rest: Partial<AppSt
       notes: "",
       armed: null,
       follow: null,
+      hot: false,
+      canCoolDown: false,
+      cooldown: null,
       ...session,
     },
     connection: "connected",

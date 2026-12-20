@@ -28,7 +28,18 @@ impl App {
             }
             Intent::SetControl { channel, value } => self.session.set_control(now, channel, value),
             Intent::Quick { command } => self.session.quick(now, &command),
-            Intent::CoolDown => self.session.cool_down(now),
+            Intent::StartMachineCooldown => self.session.start_cooldown(now),
+            Intent::StopMachineCooldown => self.session.stop_cooldown(),
+            Intent::RetryMachineCooldown => {
+                self.session.retry_cooldown();
+                Vec::new()
+            }
+            Intent::ResetCooldownSettings => {
+                let mut settings = self.settings.clone();
+                settings.cooldown = Default::default();
+                self.save_settings(settings)?;
+                Vec::new()
+            }
             Intent::FirstCrack => self.session.first_crack(now),
             Intent::TakeOver => self.session.take_over(now),
             Intent::FollowAgain => self.session.follow_again(now),
@@ -53,7 +64,11 @@ impl App {
             }
             Intent::Save => {
                 self.save_roast()?;
-                Vec::new()
+                if self.settings.cooldown.auto_after_save && self.session.view(now).can_cool_down {
+                    self.session.start_cooldown(now)
+                } else {
+                    Vec::new()
+                }
             }
             Intent::Discard => {
                 if self.session.phase() == Phase::Cooling {

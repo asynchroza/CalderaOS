@@ -496,14 +496,12 @@ fn automations_say_so_when_the_roaster_is_gone() {
 fn cooling_the_beans_turns_the_fan_on_where_there_is_one() {
     let mut without = charged(default_always_rules());
     assert!(writes(&without.drop_beans(60.0)).iter().all(|w| w.0 != Channel::Cooling));
-    assert!(writes(&without.cool_down(0.0)).iter().all(|w| w.0 != Channel::Cooling));
 
     let mut specs = default_control_specs();
     specs.push(ControlSpec::switch(Channel::Cooling));
     let mut with = charged(default_always_rules());
     with.set_specs(specs);
     assert_eq!(writes(&with.drop_beans(60.0)).last(), Some(&(Channel::Cooling, 1.0)));
-    assert_eq!(writes(&with.cool_down(0.0)).last(), Some(&(Channel::Cooling, 1.0)));
     assert_eq!(with.controls().cooling, 1.0);
     // Unknown after the link drops: assume off.
     with.write_confirmed(Channel::Cooling, 1.0);

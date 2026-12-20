@@ -77,6 +77,49 @@ pub struct MachineConfig {
     pub port: Option<String>,
 }
 
+/// How the machine is cooled after a session. Temperatures are the air (ET) probe's, in °C.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CooldownSettings {
+    /// Air and Drum switch off here.
+    pub finish_c: f64,
+    /// Above this an idle machine is shown as hot.
+    pub hot_c: f64,
+    pub air_start: f64,
+    pub air_min: f64,
+    /// `None` keeps the speed the drum has when cooling starts.
+    pub drum_start: Option<f64>,
+    pub drum_min: f64,
+    pub ask_during_roast: bool,
+    pub auto_after_save: bool,
+}
+
+impl Default for CooldownSettings {
+    fn default() -> Self {
+        CooldownSettings {
+            finish_c: 50.0,
+            hot_c: 60.0,
+            air_start: 100.0,
+            air_min: 30.0,
+            drum_start: None,
+            drum_min: 20.0,
+            ask_during_roast: true,
+            auto_after_save: false,
+        }
+    }
+}
+
+impl CooldownSettings {
+    pub fn sanitise(&mut self) {
+        self.finish_c = self.finish_c.round().clamp(30.0, 100.0);
+        self.hot_c = self.hot_c.round().clamp(40.0, 150.0);
+        self.air_start = self.air_start.clamp(0.0, 100.0);
+        self.air_min = self.air_min.clamp(0.0, self.air_start);
+        self.drum_start = self.drum_start.map(|v| v.clamp(0.0, 100.0));
+        self.drum_min = self.drum_min.clamp(0.0, self.drum_start.unwrap_or(100.0));
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -95,6 +138,7 @@ pub struct Settings {
     pub preheat_timeout_min: Option<u32>,
     pub quick_buttons: Vec<QuickButton>,
     pub speech: Speech,
+    pub cooldown: CooldownSettings,
 }
 
 impl Default for Settings {
@@ -111,6 +155,7 @@ impl Default for Settings {
             preheat_timeout_min: Some(20),
             quick_buttons: Vec::new(),
             speech: Speech::default(),
+            cooldown: CooldownSettings::default(),
         }
     }
 }
@@ -128,5 +173,6 @@ impl Settings {
         if !matches!(self.preheat_timeout_min, None | Some(10) | Some(20) | Some(30)) {
             self.preheat_timeout_min = Some(20);
         }
+        self.cooldown.sanitise();
     }
 }

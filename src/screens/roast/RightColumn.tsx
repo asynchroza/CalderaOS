@@ -49,7 +49,7 @@ function CoolingFan({ state, library }: { state: AppState; library: Library }) {
       aria-pressed={on}
       onClick={() => void send({ type: "set_control", channel: "cooling", value: on ? fan.spec.min : fan.spec.max })}
     >
-      {on ? "Stop cooling fan" : "Start cooling fan"}
+      {on ? "Stop cooling tray fan" : "Start cooling tray fan"}
     </button>
   );
 }
@@ -163,7 +163,6 @@ function Following({ state, library }: Props) {
       {follow.controls.map((c) => <FollowRow key={c.channel} state={state} library={library} channel={c.channel} mode={c.mode} />)}
       <CoolingFan state={state} library={library} />
       <div className="row">
-        <button type="button" className="btn" style={{ flex: 1 }} onClick={() => void send({ type: "cool_down" })}>Cool down</button>
         <button type="button" className="btn-ghost" style={{ flex: 1 }} disabled={!s.canUndo} onClick={() => void send({ type: "undo" })}>Undo</button>
       </div>
       {state.simulated && <span className="xs muted" style={{ textAlign: "center" }}>Simulated roaster: the temperatures do not respond to Heat.</span>}
@@ -265,7 +264,6 @@ function Roasting(props: Props) {
       </div>
       <div style={{ height: 8 }} />
       <Controls state={state} library={library} />
-      <button type="button" className="btn" style={{ height: 52, borderRadius: 14 }} onClick={() => void send({ type: "cool_down" })}>Cool down</button>
     </>
   );
 }
@@ -310,7 +308,7 @@ function Cooling({ state, library }: Props) {
           />
         </label>
       </section>
-      <div className="xs muted" style={{ padding: "4px 4px 0" }}>Cooling: Heat 0% · Air 100% · Drum 100%. You can still change controls below.</div>
+      {!s.cooldown && <div className="xs muted" style={{ padding: "4px 4px 0" }}>Cooling: Heat 0% · Air 100% · Drum 100%. You can still change controls below.</div>}
       <Controls state={state} library={library} />
       <button type="button" className="btn-ghost" onClick={() => setConfirming(true)}>Discard roast</button>
       {confirming && (

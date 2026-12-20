@@ -17,7 +17,7 @@ export function clock(seconds: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export const CHANNELS: Record<Channel, string> = { heat: "Heat", air: "Air", drum: "Drum", target: "Target", cooling: "Cooling fan" };
+export const CHANNELS: Record<Channel, string> = { heat: "Heat", air: "Air", drum: "Drum", target: "Target", cooling: "Cooling tray fan" };
 
 export const EVENTS: Record<EventType, string> = {
   charge: "Charge",
