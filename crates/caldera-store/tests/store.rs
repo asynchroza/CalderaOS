@@ -129,3 +129,22 @@ fn ids_cannot_escape_the_folder() {
     let store = Store::open(dir.path()).unwrap();
     assert!(store.save_rules("../oops", &[]).is_err());
 }
+
+#[test]
+fn the_export_is_a_zip_of_everything_but_unfinished_roasts() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    store.save_roast(&roast(), 30.0).unwrap();
+    store.autosave("running", &roast()).unwrap();
+    let to = out.path().join("backup.zip");
+    store.export_zip(&to).unwrap();
+
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&to).unwrap()).unwrap();
+    let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    assert!(names.iter().any(|n| n.ends_with("2026-12-20_048.log.csv")), "{names:?}");
+    assert!(!names.iter().any(|n| n.contains(".inprogress")), "{names:?}");
+    let name = names.iter().find(|n| n.ends_with("048.json")).unwrap();
+    let saved: Roast = serde_json::from_reader(zip.by_name(name).unwrap()).unwrap();
+    assert_eq!(saved, roast());
+}

@@ -12,7 +12,7 @@ caldera-bluetooth = { path = "crates/caldera-bluetooth" }
 caldera-app = { path = "crates/caldera-app" }
 caldera-store = { path = "crates/caldera-store" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 caldera-core = { path = "crates/caldera-core" }
 caldera-machine = { path = "crates/caldera-machine" }
 serialport = { version = "4", default-features = false }
