@@ -16,7 +16,7 @@ const ror = samples.filter((s) => s.t >= 70).map((s) => ({ t: s.t, v: s.t / 100 
 
 const roast = {
   id: "r", batch: 1, coffee: "Sheka", startedAt: "2026-12-20T18:29:00+02:00", machine: { name: "Kaleido M2 Lite" },
-  profileId: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [],
+  profileId: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [], undone: [],
 };
 const summary = { id: "r", batch: 1, coffee: "Sheka", startedAt: roast.startedAt, profileId: null, greenWeightG: 150, roastedWeightG: 131, lossPct: 12.7, totalS: 528, dtr: 0.18, notes: "", chargeEt: 166.6, soakS: 120, batchInSession: 2 };
 

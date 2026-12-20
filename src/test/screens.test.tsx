@@ -21,7 +21,7 @@ const withRoasts = { ...library, roasts: [summary("b", 2, "Huila"), summary("a",
 const detail = {
   roast: {
     id: "b", batch: 2, coffee: "Huila", startedAt: "2026-12-01T10:00:00+00:00", machine: { name: "Kaleido M2 Lite" },
-    greenWeightG: 150, roastedWeightG: 128, notes: "", samples: [], automationsRun: [],
+    greenWeightG: 150, roastedWeightG: 128, notes: "", samples: [], automationsRun: [], undone: [],
     events: [{ type: "tp", t: 68, bt: 91, auto: true }],
   },
   ror: [],

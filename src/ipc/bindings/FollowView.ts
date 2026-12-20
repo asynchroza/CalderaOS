@@ -2,6 +2,7 @@
 import type { ControlState } from "./ControlState";
 import type { Drift } from "./Drift";
 import type { DropView } from "./DropView";
+import type { EventType } from "./EventType";
 import type { FollowMode } from "./FollowMode";
 
 /**
@@ -11,7 +12,11 @@ export type FollowView = { mode: FollowMode, profileId: string, name: string, to
 /**
  * Bean temperature less the curve's at this moment.
  */
-deviation: number | null, controls: Array<ControlState>, drop: DropView, fcT: number, fcBt: number, 
+deviation: number | null, controls: Array<ControlState>, drop: DropView, dryT: number, dryBt: number, fcT: number, fcBt: number, 
+/**
+ * Stages the user undid: not marked until they do it, the controls held as they were.
+ */
+waiting: Array<EventType>, 
 /**
  * The latest warning that this roast is off its reference.
  */

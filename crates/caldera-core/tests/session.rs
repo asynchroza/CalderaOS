@@ -293,11 +293,11 @@ fn next_stage_sequence_and_undo() {
     assert_eq!(next(&s), Some(EventType::FcStart));
     s.next_stage(20.0);
     assert_eq!(next(&s), Some(EventType::ScStart));
-    s.undo();
+    s.undo(0.0);
     assert_eq!(next(&s), Some(EventType::FcStart));
     assert_eq!(s.view(30.0).events.len(), 2);
-    s.undo();
-    s.undo(); // charge stays
+    s.undo(0.0);
+    s.undo(0.0); // charge stays
     assert_eq!(s.view(30.0).events.len(), 1);
     assert!(!s.view(30.0).can_undo);
     s.next_stage(10.0);
@@ -306,7 +306,7 @@ fn next_stage_sequence_and_undo() {
     assert_eq!(next(&s), Some(EventType::Drop));
     s.next_stage(40.0);
     assert_eq!(s.phase(), Phase::Cooling);
-    s.undo();
+    s.undo(0.0);
     assert_eq!(s.view(50.0).events.len(), 5);
 }
 
@@ -461,12 +461,58 @@ fn undoing_a_mistaken_mark_lets_its_rules_run_at_the_real_one() {
     ]);
     assert_eq!(writes(&s.next_stage(10.0)), vec![(Channel::Heat, 60.0)]);
     assert_eq!(writes(&s.on_reading(40.0, reading(150.0, 180.0))), vec![(Channel::Air, 50.0)]);
-    s.undo();
+    s.undo(0.0);
     // The values already sent stay; nothing is put back behind the user's back.
     assert_eq!((s.controls().heat, s.controls().air), (60.0, 50.0));
     assert!(writes(&s.on_reading(41.0, reading(151.0, 180.0))).is_empty());
     assert_eq!(writes(&s.next_stage(90.0)), vec![(Channel::Heat, 60.0)]);
     assert_eq!(writes(&s.on_reading(120.0, reading(170.0, 190.0))), vec![(Channel::Air, 50.0)]);
+}
+
+fn roast_so_far(s: &Session) -> Roast {
+    let m = MachineRef { id: "m".into(), name: "m".into(), connection: LinkKind::Usb };
+    s.roast_so_far("r_001".into(), 1, "now".into(), m)
+}
+
+#[test]
+fn an_undo_is_kept_in_the_roast_and_says_which_automations_were_not_reverted() {
+    let timed = Trigger::Time { after: EventType::DryEnd, seconds: 30.0 };
+    let alert = Action::Alert { message: "Look".into(), level: Level::Info };
+    let mut s = charged(vec![
+        rule("at", GUJI, on(EventType::DryEnd), vec![set(Channel::Heat, 60.0)]),
+        rule("after", GUJI, timed, vec![set(Channel::Air, 50.0)]),
+        rule("speaks", GUJI, on(EventType::DryEnd), vec![alert]),
+        rule("unrelated", GUJI, on(EventType::Charge), vec![set(Channel::Drum, 70.0)]),
+    ]);
+    s.next_stage(10.0);
+    s.on_reading(40.0, reading(150.0, 180.0));
+    let out = s.undo(41.0);
+    let kept = Notice::UndoneKeptRules { event: EventType::DryEnd, rules: vec!["at".into(), "after".into()] };
+    assert!(out.contains(&Effect::Notice(kept)), "{out:?}");
+    let undone = roast_so_far(&s).undone;
+    assert_eq!(undone.len(), 1);
+    assert_eq!((undone[0].event.kind, undone[0].event.t, undone[0].undone_at), (EventType::DryEnd, 10.0, 41.0));
+    assert_eq!(undone[0].not_reverted, ["at", "after"]);
+    assert!(undone[0].held.is_none() && undone[0].released_at.is_none(), "not following, so nothing is held");
+    // The record survives being saved and read back.
+    let text = serde_json::to_string(&roast_so_far(&s)).unwrap();
+    assert!(text.contains(r#""undone":[{"event""#) && text.contains(r#""notReverted":["at","after"]"#), "{text}");
+    assert_eq!(serde_json::from_str::<Roast>(&text).unwrap().undone, undone);
+}
+
+#[test]
+fn an_undo_with_nothing_to_keep_says_nothing_but_is_still_recorded() {
+    let mut s = charged(vec![rule("unrelated", GUJI, on(EventType::Charge), vec![set(Channel::Drum, 70.0)])]);
+    s.next_stage(10.0);
+    let out = s.undo(12.0);
+    assert!(!out.iter().any(|e| matches!(e, Effect::Notice(Notice::UndoneKeptRules { .. }))), "{out:?}");
+    let undone = roast_so_far(&s).undone;
+    assert_eq!((undone.len(), undone[0].not_reverted.len()), (1, 0));
+    // A new roast starts with none.
+    s.reset();
+    s.on_reading(0.0, reading(200.0, 228.0));
+    s.charge(0.0);
+    assert!(roast_so_far(&s).undone.is_empty());
 }
 
 #[test]
@@ -479,7 +525,7 @@ fn temperature_rules_are_not_rearmed_by_undo() {
     )]);
     s.on_reading(1.0, reading(150.0, 210.0));
     s.next_stage(2.0);
-    s.undo();
+    s.undo(0.0);
     assert!(writes(&s.on_reading(3.0, reading(150.0, 211.0))).is_empty());
 }
 

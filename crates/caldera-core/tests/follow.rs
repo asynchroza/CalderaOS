@@ -146,6 +146,7 @@ fn a_past_roast_becomes_a_curve_and_the_controls_used() {
             event(EventType::Drop, 584.0),
         ],
         automations_run: Vec::new(),
+        undone: Vec::new(),
         samples: (0..=584).map(sample).collect(),
         notes: String::new(),
     };
@@ -432,15 +433,194 @@ fn the_plan_is_carried_out_and_stages_are_marked() {
     assert_eq!(rig.view().next_stage, Some(EventType::FcStart), "a tap can still replace it");
     assert_eq!((rig.controls().1, rig.controls().2), (60.0, 45.0));
 
-    // The tap replaces the estimate, and undoing it brings the estimate back.
+    // The tap replaces the estimate.
     let effects = rig.s.next_stage(rig.now);
     rig.take(effects);
     let tapped = *rig.view().events.iter().find(|e| e.kind == EventType::FcStart).unwrap();
     assert!(!tapped.auto && !tapped.estimated && tapped.t > fc.t);
     assert_eq!(rig.view().events.iter().filter(|e| e.kind == EventType::FcStart).count(), 1);
     assert_eq!(rig.view().next_stage, Some(EventType::Drop), "second crack is not offered");
-    rig.s.undo();
-    assert_eq!(rig.view().events.iter().find(|e| e.kind == EventType::FcStart), Some(&fc));
+}
+
+fn first_crack(rig: &Rig) -> Option<Event> {
+    rig.view().events.into_iter().find(|e| e.kind == EventType::FcStart)
+}
+
+fn dry_end(rig: &Rig) -> Option<Event> {
+    rig.view().events.into_iter().find(|e| e.kind == EventType::DryEnd)
+}
+
+fn tap_first_crack(rig: &mut Rig) {
+    let effects = rig.s.first_crack(rig.now);
+    rig.take(effects);
+}
+
+/// The big button, which marks Dry end while that is the next stage.
+fn tap_next(rig: &mut Rig) -> Vec<(Channel, f64)> {
+    let effects = rig.s.next_stage(rig.now);
+    rig.take(effects)
+}
+
+/// Heat is left out: on Auto it goes on moving.
+fn air_drum(rig: &Rig) -> (f64, f64) {
+    (rig.controls().1, rig.controls().2)
+}
+
+fn undo(rig: &mut Rig) -> Vec<(Channel, f64)> {
+    assert!(rig.view().can_undo);
+    let effects = rig.s.undo(rig.now);
+    rig.take(effects)
+}
+
+#[test]
+fn an_automatic_dry_end_is_undone_and_the_controls_go_back_until_it_is_marked() {
+    let mut rig = following();
+    rig.follow_to(275.0);
+    assert!(dry_end(&rig).unwrap().auto);
+    assert_eq!(rig.controls().1, 40.0, "air has moved on to the dry end step");
+    let writes = undo(&mut rig);
+    assert!(writes.contains(&(Channel::Air, 30.0)), "{writes:?}");
+    assert_eq!(dry_end(&rig), None);
+    assert_eq!(rig.view().next_stage, Some(EventType::DryEnd));
+    assert_eq!(rig.view().follow.unwrap().waiting, [EventType::DryEnd]);
+    // Neither the temperature nor the clock moves it on.
+    rig.follow_to(420.0);
+    assert_eq!((dry_end(&rig), rig.controls().1, rig.controls().2), (None, 30.0, 55.0));
+    // Marked by hand, the plan's steps for it apply at once.
+    let writes = tap_next(&mut rig);
+    assert!(!dry_end(&rig).unwrap().auto);
+    assert!(writes.contains(&(Channel::Air, 40.0)), "{writes:?}");
+    assert!(rig.view().follow.unwrap().waiting.is_empty());
+}
+
+#[test]
+fn undoing_mid_ramp_holds_the_value_it_had_not_the_ramps_end() {
+    let mut rig = following();
+    rig.follow_to(200.0);
+    tap_next(&mut rig);
+    assert_eq!((rig.controls().1, rig.controls().2), (40.0, 55.0), "an early dry end jumps");
+    undo(&mut rig);
+    let (_, air, drum) = rig.controls();
+    assert_eq!(air, 30.0);
+    assert!((58.0..=60.0).contains(&drum), "{drum}");
+    rig.follow_to(260.0);
+    assert_eq!((rig.controls().1, rig.controls().2), (air, drum));
+}
+
+#[test]
+fn an_estimated_first_crack_is_undone_and_the_controls_wait_for_the_tap() {
+    let mut rig = following();
+    rig.follow_to(485.0);
+    assert!(first_crack(&rig).unwrap().estimated);
+    let before = air_drum(&rig);
+    undo(&mut rig);
+    assert_eq!((first_crack(&rig), air_drum(&rig)), (None, before));
+    assert_eq!(rig.view().next_stage, Some(EventType::FcStart));
+    rig.follow_to(505.0);
+    assert_eq!((first_crack(&rig), air_drum(&rig)), (None, before));
+    tap_first_crack(&mut rig);
+    let heard = first_crack(&rig).unwrap();
+    assert!(!heard.estimated && (heard.t - rig.t()).abs() <= 1.0, "{heard:?}");
+}
+
+#[test]
+fn what_was_undone_and_held_is_in_the_roast() {
+    let mut rig = following();
+    rig.follow_to(275.0);
+    let marked = dry_end(&rig).unwrap();
+    let before = air_drum(&rig);
+    undo(&mut rig);
+    let at = rig.t();
+    let log = rig.roast().undone;
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].event, marked, "the mark as it stood: automatic, with its time and bean temperature");
+    assert_eq!(log[0].undone_at, at);
+    let held = log[0].held.unwrap();
+    assert_eq!((held.air, held.drum), (Some(30.0), Some(55.0)));
+    assert_eq!(held.heat, None, "Heat was on Auto");
+    assert_ne!(Some(before.0), held.air, "it records the values before the mark, not those after");
+    assert_eq!(log[0].released_at, None);
+    rig.follow_to(300.0);
+    tap_next(&mut rig);
+    let released = rig.roast().undone[0].released_at;
+    assert_eq!(released, Some(rig.t()));
+}
+
+#[test]
+fn marking_a_later_stage_ends_the_wait_of_an_earlier_one_in_the_record_too() {
+    let mut rig = following();
+    rig.follow_to(485.0);
+    undo(&mut rig);
+    undo(&mut rig);
+    assert_eq!(rig.view().follow.unwrap().waiting.len(), 2);
+    tap_first_crack(&mut rig);
+    assert!(rig.view().follow.unwrap().waiting.is_empty());
+    let log = rig.roast().undone;
+    assert_eq!(log.iter().map(|u| u.event.kind).collect::<Vec<_>>(), [EventType::FcStart, EventType::DryEnd]);
+    assert!(log.iter().all(|u| u.released_at == Some(rig.t())), "{log:?}");
+}
+
+#[test]
+fn undoing_a_first_crack_tap_does_not_bring_back_the_estimate() {
+    let mut rig = following();
+    rig.follow_to(485.0);
+    tap_first_crack(&mut rig);
+    assert!(!first_crack(&rig).unwrap().estimated);
+    undo(&mut rig);
+    rig.follow_to(505.0);
+    assert_eq!(first_crack(&rig), None);
+}
+
+#[test]
+fn a_mistaken_early_tap_waits_for_the_real_one() {
+    let mut rig = following();
+    rig.follow_to(400.0);
+    let before = air_drum(&rig);
+    tap_first_crack(&mut rig);
+    assert_eq!((rig.controls().1, rig.controls().2), (60.0, 45.0), "an early first crack jumps");
+    undo(&mut rig);
+    assert_eq!(air_drum(&rig), before);
+    rig.follow_to(450.0);
+    assert_eq!(air_drum(&rig), before);
+    rig.follow_to(485.0);
+    assert_eq!(first_crack(&rig), None, "no estimate while it waits for you");
+    tap_first_crack(&mut rig);
+    assert!(!first_crack(&rig).unwrap().auto);
+}
+
+#[test]
+fn nothing_later_is_marked_while_dry_end_waits() {
+    let mut rig = following();
+    rig.follow_to(275.0);
+    undo(&mut rig);
+    rig.follow_to(490.0);
+    assert_eq!(first_crack(&rig), None);
+    tap_next(&mut rig);
+    rig.follow_to(rig.t() + 2.0);
+    assert!(first_crack(&rig).unwrap().estimated, "estimated once the way is clear");
+}
+
+#[test]
+fn heat_on_auto_stays_on_auto_and_a_paused_control_is_left_alone() {
+    let mut rig = following();
+    rig.follow_to(275.0);
+    assert_eq!(rig.mode(Channel::Heat), ControlMode::Auto);
+    let effects = rig.s.set_control(rig.now, Channel::Air, 55.0);
+    rig.take(effects);
+    let writes = undo(&mut rig);
+    assert_eq!(rig.mode(Channel::Heat), ControlMode::Auto);
+    assert_eq!(rig.mode(Channel::Air), ControlMode::Paused);
+    assert!(!writes.iter().any(|(c, _)| *c == Channel::Air), "{writes:?}");
+    assert_eq!(rig.controls().1, 55.0);
+}
+
+#[test]
+fn undoing_after_taking_over_sends_nothing() {
+    let mut rig = following();
+    rig.follow_to(275.0);
+    rig.s.take_over(rig.now);
+    let writes = undo(&mut rig);
+    assert!(writes.is_empty(), "{writes:?}");
 }
 
 #[test]

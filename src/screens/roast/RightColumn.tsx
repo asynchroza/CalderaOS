@@ -130,12 +130,15 @@ function FollowRow({ state, library, channel, mode }: { state: AppState; library
   );
 }
 
+const WAITING = "Waiting for you. Air and Drum stay as they were until you tap.";
+
 function Following({ state, library }: Props) {
   const s = state.session;
   const follow = s.follow!;
   const unit = library.settings.unit;
   const on = follow.mode === "following";
   const fc = s.events.find((e) => e.type === "fc_start");
+  const dry = s.events.find((e) => e.type === "dry_end");
   const { drop } = follow;
   const due = drop.due !== null;
 
@@ -161,6 +164,21 @@ function Following({ state, library }: Props) {
         )}
       </section>
 
+      {!dry && s.nextStage === "dry_end" && (
+        <section className="card-sm follow-card" aria-label="Dry end">
+          <div className="between xs muted">
+            <span>Next</span>
+            <span>{`expected ~${clock(follow.dryT)} · ${temp(follow.dryBt, unit, 0)}`}</span>
+          </div>
+          <button type="button" className="btn-cta" style={{ height: 56, fontSize: 17 }} onClick={() => void send({ type: "next_stage" })}>
+            Dry end<kbd>Space</kbd>
+          </button>
+          <div className="xs muted" style={{ textAlign: "center" }}>
+            {follow.waiting.includes("dry_end") ? WAITING : "Optional. It is marked by itself at the profile's temperature."}
+          </div>
+        </section>
+      )}
+
       {(!fc || fc.estimated) && (
         <section className="card-sm follow-card" aria-label="First crack">
           <div className="between xs muted">
@@ -170,7 +188,9 @@ function Following({ state, library }: Props) {
           <button type="button" className="btn-cta" style={{ height: 56, fontSize: 17 }} onClick={() => void send({ type: "first_crack" })}>
             First crack{s.nextStage === "fc_start" && <kbd>Space</kbd>}
           </button>
-          <div className="xs muted" style={{ textAlign: "center" }}>Optional. Tap when you hear it for an exact DTR.</div>
+          <div className="xs muted" style={{ textAlign: "center" }}>
+            {follow.waiting.includes("fc_start") ? WAITING : "Optional. Tap when you hear it for an exact DTR."}
+          </div>
         </section>
       )}
 
