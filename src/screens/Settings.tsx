@@ -8,6 +8,7 @@ import type { Setting } from "../ipc/bindings/Setting";
 import type { Settings as SettingsData } from "../ipc/bindings/Settings";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { BluetoothFinder } from "../components/BluetoothFinder";
+import { ConsistencySettings } from "../components/ConsistencySettings";
 import { CooldownSettings } from "../components/CooldownSettings";
 import { MachineProblems } from "../components/MachineProblems";
 import { VoiceSettings } from "../components/VoiceSettings";
@@ -153,7 +154,7 @@ export function Settings() {
               </div>
             </div>
             <div>
-              <span className="text"><span className="t1">Tell me when it's ready</span><span className="t2">When bean temperature has been steady for 1 minute</span></span>
+              <span className="text"><span className="t1">Tell me when it's ready</span><span className="t2">When the bean and air temperatures have held steady</span></span>
               <Switch checked={s.preheatNotify} label="Tell me when preheat is ready" onChange={(preheatNotify) => update({ preheatNotify })} />
             </div>
             <div>
@@ -162,6 +163,8 @@ export function Settings() {
             </div>
           </div>
         </section>
+
+        <ConsistencySettings settings={s.consistency} unit={s.unit} onChange={(consistency) => update({ consistency })} />
 
         <section>
           <h2 className="h3">Roasting</h2>

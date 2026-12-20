@@ -8,6 +8,7 @@ fn roast() -> Roast {
     Roast {
         charge_detected: None,
         follow: None,
+        pre_charge: None,
         format: ROAST_FORMAT.into(),
         version: ROAST_VERSION,
         id: "r_048".into(),

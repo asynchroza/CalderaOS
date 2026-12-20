@@ -20,6 +20,7 @@ export const settings: Settings = {
   quickButtons: [{ label: "Heat 60", command: "H60" }],
   speech: { enabled: false, voice: "", cues: {} },
   cooldown: { finishC: 50, hotC: 60, airStart: 100, airMin: 30, drumStart: null, drumMin: 20, askDuringRoast: true, autoAfterSave: false },
+  consistency: { readyBandC: 2, readyHoldS: 60, nextBatchOffsetC: 0, driftS: 8, driftC: 8 },
 };
 
 export const safetyRule: Rule = {

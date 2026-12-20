@@ -6,6 +6,7 @@ import type { Notice } from "../ipc/bindings/Notice";
 import type { Speech } from "../ipc/bindings/Speech";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { CHANNELS, toUnit } from "./format";
+import { driftText } from "./thermal";
 
 export interface Spoken {
   text: string;
@@ -120,6 +121,8 @@ export function spokenNotice(n: Notice, speech: Speech, unit: TempUnit, now: Spe
       return say(speech, "automation", { ...now, rule: n.rule.name }, unit);
     case "alert":
       return say(speech, "alert", { ...now, message: n.message }, unit, n.level === "danger");
+    case "drifting":
+      return say(speech, "alert", { ...now, message: driftText(n.drift, unit).replace(/°/g, " degrees").replace(/ s /g, " seconds ").replace(/·/g, ",") }, unit);
     case "write_failed":
       return say(speech, "write_failed", { ...now, control: CHANNELS[n.channel] }, unit);
     default:

@@ -116,7 +116,7 @@ export function PreheatPopover({ anchor, state, library, onClose }: Props) {
         })}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, paddingTop: 10 }}>
-        <span className="grow"><span className="v" style={{ fontSize: 14 }}>Tell me when it's ready</span><span className="k">Bean temperature steady for 1 min</span></span>
+        <span className="grow"><span className="v" style={{ fontSize: 14 }}>Tell me when it's ready</span><span className="k">Bean and air temperatures steady</span></span>
         <Switch checked={settings.preheatNotify} label="Tell me when preheat is ready" onChange={(preheatNotify) => void attempt(api.saveSettings({ ...settings, preheatNotify }))} />
       </div>
     </Popover>

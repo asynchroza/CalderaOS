@@ -111,6 +111,7 @@ impl App {
                 }
                 self.stop_driver();
                 self.session.reset();
+                self.session.forget_heat();
                 self.active = None;
                 self.settings.machine = None;
                 self.persist_settings();

@@ -4,10 +4,15 @@ import type { ChargeSource } from "./ChargeSource";
 import type { Event } from "./Event";
 import type { FollowLog } from "./FollowLog";
 import type { MachineRef } from "./MachineRef";
+import type { PreCharge } from "./PreCharge";
 import type { Sample } from "./Sample";
 import type { Units } from "./Units";
 
 /**
  * The roast file.
  */
-export type Roast = { format: string, version: number, id: string, batch: number, startedAt: string, machine: MachineRef, coffee: string, greenWeightG: number, roastedWeightG: number | null, profileId: string | null, referenceRoastId: string | null, chargeDetected?: ChargeSource, follow?: FollowLog, units: Units, events: Array<Event>, automationsRun: Array<AutomationRun>, samples: Array<Sample>, notes: string, };
+export type Roast = { format: string, version: number, id: string, batch: number, startedAt: string, machine: MachineRef, coffee: string, greenWeightG: number, roastedWeightG: number | null, profileId: string | null, referenceRoastId: string | null, chargeDetected?: ChargeSource, follow?: FollowLog, 
+/**
+ * The machine's state at charge. Roasts saved before it was recorded have none.
+ */
+preCharge?: PreCharge, units: Units, events: Array<Event>, automationsRun: Array<AutomationRun>, samples: Array<Sample>, notes: string, };

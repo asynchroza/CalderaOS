@@ -10,6 +10,7 @@ use caldera_core::model::{LinkKind, MachineRef, Roast};
 use caldera_core::rules::Rule;
 use caldera_core::session::{Effect, Notice, Phase, Session, Setup};
 use caldera_core::settings::{MachineConfig, Settings};
+use caldera_core::thermal::Reference;
 use caldera_machine::definition::{self, Definition};
 use caldera_machine::fake::FakeRoaster;
 use caldera_machine::{driver, ConnectionState, DriverConfig, DriverEvent, DriverHandle, LinkRequest, Registry};
@@ -154,6 +155,22 @@ fn roasters(store: &Store) -> (Registry, Vec<String>) {
     (registry, problems)
 }
 
+/// How long ago beans last came out of this machine, in seconds, and which batch of its
+/// session that was, so that restarting the app does not forget the drum is still hot.
+fn last_drop<'a>(roasts: impl Iterator<Item = &'a Roast>, machine: &str) -> Option<(f64, u32)> {
+    let now = chrono::Local::now();
+    roasts
+        .filter(|r| r.machine.id == machine)
+        .filter_map(|r| {
+            let started = chrono::DateTime::parse_from_rfc3339(&r.started_at).ok()?;
+            let drop = r.event(caldera_core::model::EventType::Drop)?.t;
+            let ago = (now.timestamp_millis() - started.timestamp_millis()) as f64 / 1000.0 - drop;
+            Some((ago, r.pre_charge.as_ref().map_or(1, |p| p.batch_in_session)))
+        })
+        .filter(|&(ago, _)| ago >= 0.0)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// Used before a roaster has been chosen.
 fn first_id(registry: &Registry) -> String {
     registry.descriptors().first().map(|d| d.id.clone()).unwrap_or_default()
@@ -169,13 +186,18 @@ impl App {
         let chosen = settings.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| first_id(&registry));
         let specs = registry.get(&chosen).map(|m| m.descriptor().controls).unwrap_or_default();
         let mut session = Session::new(specs, settings.clone(), rules.clone());
-        let roasts: Vec<RoastSummary> = store.roasts().iter().map(RoastSummary::from).collect();
+        let saved = store.roasts();
+        let unsaved = store.unsaved();
+        if let Some((ago, batch)) = last_drop(saved.iter().chain(unsaved.iter().map(|u| &u.1)), &chosen) {
+            // The session's clock starts now.
+            session.remember_drop(-ago, batch);
+        }
+        let roasts: Vec<RoastSummary> = saved.iter().map(RoastSummary::from).collect();
         if let Some(last) = roasts.first() {
             let mut setup = session.setup().clone();
             setup.coffee = last.coffee.clone();
             session.set_setup(setup, None);
         }
-        let unsaved = store.unsaved();
         let speed = config.simulate.unwrap_or(1.0).max(0.1);
         Ok(App {
             store,
@@ -497,6 +519,11 @@ impl App {
         setup.profile_id = setup.profile_id.filter(|id| self.profile(id).is_some());
         let profile = setup.profile_id.as_deref().and_then(|id| self.profile(id)).cloned();
         setup.reference_roast_id = profile.as_ref().and_then(|p| p.reference_roast_id.clone());
+        // Another roaster's temperatures say nothing about this one's.
+        let machine = self.machine_ref().id;
+        let reference = setup.reference_roast_id.as_deref().and_then(|id| self.store.roast(id));
+        self.session
+            .set_reference(reference.filter(|r| r.machine.id == machine).as_ref().and_then(Reference::from_roast));
         let effects = self.session.set_setup(setup, profile);
         self.run(effects);
     }

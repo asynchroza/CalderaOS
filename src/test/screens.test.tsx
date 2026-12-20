@@ -15,7 +15,7 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 
 const summary = (id: string, batch: number, coffee: string) => ({
   id, batch, coffee, startedAt: "2026-12-01T10:00:00+00:00", profileId: null,
-  greenWeightG: 150, roastedWeightG: 128, lossPct: 14.7, totalS: 600, dtr: 0.18, notes: "",
+  greenWeightG: 150, roastedWeightG: 128, lossPct: 14.7, totalS: 600, dtr: 0.18, notes: "", chargeEt: null, soakS: null, batchInSession: null,
 });
 const withRoasts = { ...library, roasts: [summary("b", 2, "Huila"), summary("a", 1, "Guji")] };
 const detail = {

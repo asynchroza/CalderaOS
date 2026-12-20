@@ -120,6 +120,40 @@ impl CooldownSettings {
     }
 }
 
+/// What keeps one batch like the next.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Consistency {
+    /// Ready to charge needs the air this close to where the reference roast charged.
+    pub ready_band_c: f64,
+    /// How long the air has to hold still: 30, 60, 90 or 120 seconds.
+    pub ready_hold_s: f64,
+    /// Taken off the preheat temperature after the first batch of a session. 0 is off.
+    pub next_batch_offset_c: f64,
+    /// A followed roast is warned about when this far ahead or behind...
+    pub drift_s: f64,
+    /// ...or this much hotter or colder than its reference.
+    pub drift_c: f64,
+}
+
+impl Default for Consistency {
+    fn default() -> Self {
+        Consistency { ready_band_c: 2.0, ready_hold_s: 60.0, next_batch_offset_c: 0.0, drift_s: 8.0, drift_c: 8.0 }
+    }
+}
+
+impl Consistency {
+    pub fn sanitise(&mut self) {
+        self.ready_band_c = self.ready_band_c.clamp(0.5, 10.0);
+        if ![30.0, 60.0, 90.0, 120.0].contains(&self.ready_hold_s) {
+            self.ready_hold_s = 60.0;
+        }
+        self.next_batch_offset_c = self.next_batch_offset_c.clamp(0.0, 20.0);
+        self.drift_s = self.drift_s.clamp(3.0, 60.0);
+        self.drift_c = self.drift_c.clamp(1.0, 30.0);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -139,6 +173,7 @@ pub struct Settings {
     pub quick_buttons: Vec<QuickButton>,
     pub speech: Speech,
     pub cooldown: CooldownSettings,
+    pub consistency: Consistency,
 }
 
 impl Default for Settings {
@@ -156,6 +191,7 @@ impl Default for Settings {
             quick_buttons: Vec::new(),
             speech: Speech::default(),
             cooldown: CooldownSettings::default(),
+            consistency: Consistency::default(),
         }
     }
 }
@@ -174,5 +210,6 @@ impl Settings {
             self.preheat_timeout_min = Some(20);
         }
         self.cooldown.sanitise();
+        self.consistency.sanitise();
     }
 }

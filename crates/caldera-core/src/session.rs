@@ -12,6 +12,7 @@ use crate::profile::{Profile, Role, StepValue, PLANNED};
 use crate::quick;
 use crate::rules::{active_rules, Action, Firing, Level, Rule, Scope};
 use crate::settings::Settings;
+use crate::thermal::{self, Drift, DriftWatch, PreCharge, Readiness, Reference};
 use crate::tracker::{next_stage, Tracker};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -117,6 +118,14 @@ pub enum Notice {
         target: f64,
     },
     PreheatTimedOut,
+    /// Charge was pressed before the machine was ready, so this roast may not repeat.
+    ChargedEarly {
+        waiting: Readiness,
+    },
+    /// A followed roast is off its reference.
+    Drifting {
+        drift: Drift,
+    },
     CooldownStarted,
     /// Stop cooling was pressed; Air and Drum are where they were.
     CooldownStopped {
@@ -171,14 +180,27 @@ fn yes() -> bool {
 struct Preheat {
     started: f64,
     start_bt: Option<f64>,
-    ready_at: Option<f64>,
+    /// When the bean probe first settled. The timeout counts from here.
+    settled_at: Option<f64>,
     history: VecDeque<(f64, f64)>,
+    /// When the bean probe first got to the target.
+    at_target_since: Option<f64>,
+    /// Taken off the target, for a batch after the first.
+    offset_c: f64,
+    readiness: Readiness,
+    announced: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PreheatView {
+    /// Ready to charge. It can stop being true again.
     pub ready: bool,
+    pub readiness: Readiness,
+    /// The air temperature the reference roast was charged at, when there is one to match.
+    pub air_target: Option<f64>,
+    pub offset_c: f64,
+    pub batch_in_session: u32,
     pub eta_s: Option<f64>,
     /// 0..1 of the way from the starting temperature to the target.
     pub progress: f64,
@@ -256,6 +278,8 @@ pub struct FollowView {
     pub drop: DropView,
     pub fc_t: f64,
     pub fc_bt: f64,
+    /// The latest warning that this roast is off its reference.
+    pub drift: Option<Drift>,
 }
 
 /// A profile selected and waiting for the beans.
@@ -340,6 +364,15 @@ pub struct Session {
     unproven: Option<Unproven>,
     /// Cooling the machine, alongside whatever phase the roast is in.
     cooldown: Option<cooldown::Run>,
+    /// The last few minutes of readings, whatever the phase.
+    before: thermal::History,
+    /// The selected profile's reference roast.
+    reference: Option<Reference>,
+    /// When beans last came out, and how many batches this session had made by then.
+    last_drop: Option<(f64, u32)>,
+    pre_charge: Option<PreCharge>,
+    drift_watch: DriftWatch,
+    drift: Option<Drift>,
 }
 
 impl Session {
@@ -375,6 +408,12 @@ impl Session {
             detector: ChargeDetector::default(),
             unproven: None,
             cooldown: None,
+            before: thermal::History::default(),
+            reference: None,
+            last_drop: None,
+            pre_charge: None,
+            drift_watch: DriftWatch::default(),
+            drift: None,
         }
     }
 
@@ -418,6 +457,30 @@ impl Session {
         self.specs = specs;
     }
 
+    /// The roast the selected profile was made from, which the caller looks up.
+    pub fn set_reference(&mut self, reference: Option<Reference>) {
+        self.reference = reference;
+    }
+
+    /// Beans came out at `at`, on this session's clock, before the app was started.
+    pub fn remember_drop(&mut self, at: f64, batch_in_session: u32) {
+        self.last_drop = Some((at, batch_in_session));
+    }
+
+    /// Another machine does not hold this one's heat.
+    pub fn forget_heat(&mut self) {
+        self.last_drop = None;
+        self.before.clear();
+    }
+
+    /// Which batch of the session a charge now would be.
+    fn batch_in_session(&self, now: f64) -> u32 {
+        match self.last_drop {
+            Some((at, batches)) if now - at < thermal::SESSION_GAP_S => batches + 1,
+            _ => 1,
+        }
+    }
+
     /// The setup and the profile it names, which the caller looks up.
     pub fn set_setup(&mut self, setup: Setup, profile: Option<Profile>) -> Vec<Effect> {
         let before = self.preheat_values().target;
@@ -428,8 +491,11 @@ impl Session {
         if self.phase == Phase::Preheating && target != before && self.connected {
             self.write(Channel::Target, target, &mut out);
             if let Some(p) = self.preheat.as_mut() {
-                p.ready_at = None;
+                p.settled_at = None;
                 p.history.clear();
+                p.at_target_since = None;
+                p.readiness = Readiness::Heating;
+                p.announced = false;
             }
         }
         out
@@ -452,6 +518,7 @@ impl Session {
         self.connected = connected;
         if !connected {
             self.detector.clear();
+            self.before.clear();
             self.live = None;
             self.pending.clear();
             // Machines may not report this one back, and "off" is the safer thing to assume.
@@ -481,6 +548,7 @@ impl Session {
             }
         }
         let mut out = Vec::new();
+        self.before.push(now, r.bt, r.et);
         match self.phase {
             Phase::Idle => self.evaluate_standby(&mut out),
             Phase::Preheating => {
@@ -590,6 +658,8 @@ impl Session {
         }
         self.phase = Phase::Cooling;
         self.dropped_at = now;
+        let batch = self.pre_charge.as_ref().map_or(1, |p| p.batch_in_session);
+        self.last_drop = Some((now, batch));
         self.unproven = None;
         let t = now - self.charged_at;
         self.follow_log.close(round1(t));
@@ -688,11 +758,16 @@ impl Session {
                 // The user clearly wants heat.
                 self.cooldown = None;
                 self.phase = Phase::Preheating;
+                let later_batch = self.batch_in_session(now) > 1;
                 self.preheat = Some(Preheat {
                     started: now,
                     start_bt: self.live.map(|l| l.0),
-                    ready_at: None,
+                    settled_at: None,
                     history: VecDeque::new(),
+                    at_target_since: None,
+                    offset_c: if later_batch { self.settings.consistency.next_batch_offset_c } else { 0.0 },
+                    readiness: Readiness::Heating,
+                    announced: false,
                 });
                 let p = self.preheat_values();
                 self.detector.clear();
@@ -796,6 +871,10 @@ impl Session {
         run.reading(now, et);
         if run.done(confirmed) {
             self.cooldown = None;
+            // A machine that has been cooled right down starts a new session.
+            if let Some(last) = self.last_drop.as_mut() {
+                last.1 = 0;
+            }
             out.push(Effect::Notice(Notice::CooldownDone));
             return;
         }
@@ -832,6 +911,7 @@ impl Session {
             reference_roast_id: self.setup.reference_roast_id.clone(),
             charge_detected: self.charge_detected,
             follow: self.follow_record(),
+            pre_charge: self.pre_charge.clone(),
             units: Units::default(),
             events: self.tracker.events.clone(),
             automations_run: self.tracker.automations_run.clone(),
@@ -859,6 +939,8 @@ impl Session {
         self.follow = None;
         self.follow_log = roast.follow.unwrap_or_default();
         self.charge_detected = roast.charge_detected;
+        self.pre_charge = roast.pre_charge;
+        self.drift = None;
         self.roasted_weight_g = roast.roasted_weight_g;
         self.notes = roast.notes;
         self.tracker = Tracker {
@@ -883,6 +965,8 @@ impl Session {
         self.follow_log = FollowLog::default();
         self.charge_detected = None;
         self.unproven = None;
+        self.pre_charge = None;
+        self.drift = None;
         self.detector.clear();
     }
 
@@ -935,7 +1019,7 @@ impl Session {
             can_undo: self.phase == Phase::Roasting && events.iter().any(|e| !e.auto && e.kind != EventType::Charge),
             events,
             setup: self.setup.clone(),
-            preheat: self.preheat_view(),
+            preheat: self.preheat_view(now),
             rules,
             roasted_weight_g: self.roasted_weight_g,
             notes: self.notes.clone(),
@@ -1014,16 +1098,17 @@ impl Session {
             },
             fc_t: fc.t,
             fc_bt: fc.bt,
+            drift: self.drift,
         })
     }
 
-    fn preheat_view(&self) -> Option<PreheatView> {
+    fn preheat_view(&self, now: f64) -> Option<PreheatView> {
         let p = self.preheat.as_ref()?;
         let target = self.preheat_values().target;
-        let ready = p.ready_at.is_some();
+        let settled = p.settled_at.is_some();
         let bt = self.live.map(|l| l.0);
         let progress = match (p.start_bt, bt) {
-            _ if ready => 1.0,
+            _ if settled => 1.0,
             // Also covers a preheat that started hot, where there is next to nothing to measure.
             (_, Some(bt)) if bt >= target - AT_TARGET_C => 1.0,
             (Some(start), Some(bt)) if target > start => ((bt - start) / (target - start)).clamp(0.0, 1.0),
@@ -1033,9 +1118,18 @@ impl Session {
         let eta_s = p.history.back().and_then(|&(now, bt)| {
             let &(then, was) = p.history.iter().find(|&&(at, _)| now - at <= 30.0)?;
             let rate = (bt - was) / (now - then);
-            (!ready && now - then >= 10.0 && rate > 0.05 && bt < target).then(|| (target - bt) / rate)
+            (!settled && now - then >= 10.0 && rate > 0.05 && bt < target).then(|| (target - bt) / rate)
         });
-        Some(PreheatView { ready, eta_s, progress, target })
+        Some(PreheatView {
+            ready: p.readiness == Readiness::Ready,
+            readiness: p.readiness,
+            air_target: self.air_target(),
+            offset_c: p.offset_c,
+            batch_in_session: self.batch_in_session(now),
+            eta_s,
+            progress,
+            target,
+        })
     }
 
     // ----- internals -----
@@ -1047,13 +1141,31 @@ impl Session {
     }
 
     /// A followed profile decides the preheat temperature: its charge point.
-    fn preheat_values(&self) -> Controls {
+    fn base_preheat(&self) -> Controls {
         let mut values = self.settings.preheat;
         if let Some(charge) = self.followable_profile().and_then(|p| p.point(Role::Charge)) {
             let spec = self.specs.iter().find(|s| s.channel == Channel::Target);
             values.target = spec.map_or(charge.bt, |s| s.clamp(charge.bt));
         }
         values
+    }
+
+    /// What preheat sends: the base values, lower for a later batch if asked.
+    fn preheat_values(&self) -> Controls {
+        let mut values = self.base_preheat();
+        if let Some(offset) = self.preheat.as_ref().map(|p| p.offset_c).filter(|&o| o > 0.0) {
+            let spec = self.specs.iter().find(|s| s.channel == Channel::Target);
+            let lower = values.target - offset;
+            values.target = spec.map_or(lower, |s| s.clamp(lower));
+        }
+        values
+    }
+
+    /// Where the reference roast's air was at charge, if it was preheated like this one.
+    fn air_target(&self) -> Option<f64> {
+        let r = self.reference.as_ref().filter(|r| Some(&r.id) == self.setup.reference_roast_id.as_ref())?;
+        let like = (r.charge_bt - self.base_preheat().target).abs() <= thermal::REFERENCE_CHARGE_C;
+        like.then_some(r.charge_et)
     }
 
     /// The readings from the moment the beans went in, if they just did.
@@ -1070,11 +1182,23 @@ impl Session {
     /// the first of the readings `since`.
     fn start_roast(&mut self, now: f64, source: ChargeSource, since: &[Recent], out: &mut Vec<Effect>) {
         let follow = self.followable_profile().cloned().and_then(Follow::new);
+        let charged_at = since.first().map_or(now, |r| r.now);
+        let pre_charge = self.pre_charge_record(charged_at);
+        if let (ChargeSource::Manual, Some(p)) = (source, &self.preheat) {
+            if !pre_charge.ready {
+                out.push(Effect::Notice(Notice::ChargedEarly { waiting: p.readiness }));
+            }
+        }
+        self.pre_charge = Some(pre_charge);
+        self.drift = None;
+        let reference = self.reference.as_ref().filter(|r| Some(&r.id) == self.setup.reference_roast_id.as_ref());
+        self.drift_watch =
+            follow.as_ref().map(|f| DriftWatch::new(&f.profile, &f.curve, reference)).unwrap_or_default();
         let preheat = self.preheat.take();
         self.cooldown = None;
         self.phase = Phase::Roasting;
         self.tracker = Tracker::default();
-        self.charged_at = since.first().map_or(now, |r| r.now);
+        self.charged_at = charged_at;
         self.charge_detected = Some(source);
         self.unproven = since.first().map(|r| Unproven { bt_before: r.bt, preheat });
         self.roasted_weight_g = None;
@@ -1104,6 +1228,19 @@ impl Session {
         }
     }
 
+    fn pre_charge_record(&self, charged_at: f64) -> PreCharge {
+        let (samples, ready) = self.before.until(charged_at);
+        let tenths = |v: f64| round1(v.max(0.0));
+        PreCharge {
+            samples,
+            setpoint: self.preheat.as_ref().map(|_| self.preheat_values().target),
+            soak_seconds: self.preheat.as_ref().and_then(|p| p.at_target_since).map(|at| tenths(charged_at - at)),
+            seconds_since_last_drop: self.last_drop.map(|(at, _)| tenths(charged_at - at)),
+            batch_in_session: self.batch_in_session(charged_at),
+            ready: ready && self.preheat.is_some(),
+        }
+    }
+
     /// Back to preheating if the temperature came straight back.
     fn cancel_false_charge(&mut self, now: f64, bt: f64, out: &mut Vec<Effect>) -> bool {
         let Some(unproven) = &self.unproven else { return false };
@@ -1121,6 +1258,8 @@ impl Session {
         self.follow = None;
         self.follow_log = FollowLog::default();
         self.charge_detected = None;
+        self.pre_charge = None;
+        self.drift = None;
         out.push(Effect::Notice(Notice::ChargeCancelled));
         let p = self.preheat_values();
         for c in [Channel::Target, Channel::Air, Channel::Drum, Channel::Heat] {
@@ -1271,28 +1410,46 @@ impl Session {
 
     fn watch_preheat(&mut self, now: f64, bt: f64, out: &mut Vec<Effect>) {
         let notify = self.settings.preheat_notify;
+        let consistency = self.settings.consistency;
         let target = self.preheat_values().target;
+        let air_target = self.air_target();
+        let air = self.before.steady_air(consistency.ready_hold_s);
         let Some(p) = self.preheat.as_mut() else { return };
         let start_bt = *p.start_bt.get_or_insert(bt);
+        if bt >= target - AT_TARGET_C {
+            p.at_target_since.get_or_insert(now);
+        }
         p.history.push_back((now, bt));
         // Keep one point at or just before the window's start.
         while p.history.len() > 2 && p.history[1].0 <= now - STEADY_WINDOW_S {
             p.history.pop_front();
         }
-        if p.ready_at.is_some() || now - p.history[0].0 < STEADY_WINDOW_S {
-            return;
+        if p.settled_at.is_none() && now - p.history[0].0 >= STEADY_WINDOW_S {
+            let (lo, hi) = p.history.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &(_, v)| (lo.min(v), hi.max(v)));
+            let warmed = bt >= target - 15.0 || bt - start_bt >= 30.0;
+            // Steady wherever the roaster settled, or wandering around the target.
+            let settled = hi - lo <= STEADY_RANGE_C && warmed;
+            let at_target = lo >= target - AT_TARGET_C && hi <= target + AT_TARGET_C;
+            if settled || at_target {
+                p.settled_at = Some(now);
+            }
         }
-        let (lo, hi) = p.history.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &(_, v)| (lo.min(v), hi.max(v)));
-        let warmed = bt >= target - 15.0 || bt - start_bt >= 30.0;
-        // Steady wherever the roaster settled, or wandering around the target.
-        let settled = hi - lo <= STEADY_RANGE_C && warmed;
-        let at_target = lo >= target - AT_TARGET_C && hi <= target + AT_TARGET_C;
-        if settled || at_target {
-            p.ready_at = Some(now);
+        p.readiness = match (p.settled_at, air) {
+            (None, _) => Readiness::Heating,
+            (_, None) => Readiness::Soaking,
+            (_, Some(air)) => match air_target.map(|want| air - want) {
+                Some(by) if by.abs() > consistency.ready_band_c => Readiness::AirOff { by_c: round1(by) },
+                _ => Readiness::Ready,
+            },
+        };
+        let ready = p.readiness == Readiness::Ready;
+        if ready && !p.announced {
+            p.announced = true;
             if notify {
                 out.push(Effect::Notice(Notice::PreheatReady { target }));
             }
         }
+        self.before.mark_ready(ready);
     }
 
     /// Only while connected: switching off is meaningless if the command cannot arrive.
@@ -1300,7 +1457,7 @@ impl Session {
         let (Some(p), Some(minutes), true) = (&self.preheat, self.settings.preheat_timeout_min, self.connected) else {
             return;
         };
-        let from = p.ready_at.unwrap_or(p.started + PREHEAT_SETTLE_LIMIT_S);
+        let from = p.settled_at.unwrap_or(p.started + PREHEAT_SETTLE_LIMIT_S);
         if now - from >= f64::from(minutes) * 60.0 {
             self.stop_preheat(out);
             out.push(Effect::Notice(Notice::PreheatTimedOut));
@@ -1334,8 +1491,19 @@ impl Session {
             self.evaluate(Scope::Roasting, Some(EventType::Tp), t, out);
         }
         self.follow_stages(t, r.bt, out);
+        self.watch_drift(t, r.bt, r.et, out);
         self.evaluate(Scope::Roasting, None, t, out);
         self.drive(t, out);
+    }
+
+    /// Before the automations, so that a warning comes ahead of what they change.
+    fn watch_drift(&mut self, t: f64, bt: f64, et: f64, out: &mut Vec<Effect>) {
+        let allowed = self.settings.consistency;
+        let tp = self.tracker.turning_point;
+        if let Some(drift) = self.drift_watch.check(t, bt, et, tp, allowed.drift_s, allowed.drift_c) {
+            self.drift = Some(drift);
+            out.push(Effect::Notice(Notice::Drifting { drift }));
+        }
     }
 
     fn mark(&mut self, kind: EventType, t: f64, scope: Scope, out: &mut Vec<Effect>) {

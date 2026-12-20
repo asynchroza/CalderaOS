@@ -2,6 +2,7 @@ import type { Notice } from "../ipc/bindings/Notice";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { describeRule } from "./describe";
 import { CHANNELS, EVENTS, batchNumber, clock, temp } from "./format";
+import { driftText, waitingText } from "./thermal";
 
 /** The toast for a notice; `null` for those that show some other way. */
 export function noticeText(n: Notice, unit: TempUnit): { text: string; danger: boolean } | null {
@@ -34,6 +35,10 @@ export function noticeText(n: Notice, unit: TempUnit): { text: string; danger: b
       return info(`Preheat ready · ${temp(n.target, unit, 0)}`);
     case "preheat_timed_out":
       return info("Preheat stopped because nobody charged");
+    case "charged_early":
+      return info(`Charged before ready: ${waitingText(n.waiting, null, unit).toLowerCase()}`);
+    case "drifting":
+      return info(driftText(n.drift, unit));
     case "cooldown_started":
       return info("Cooling down · Heat off");
     case "cooldown_stopped":

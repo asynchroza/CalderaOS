@@ -255,6 +255,10 @@ pub struct Roast {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub follow: Option<FollowLog>,
+    /// The machine's state at charge. Roasts saved before it was recorded have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pre_charge: Option<crate::thermal::PreCharge>,
     #[serde(default)]
     pub units: Units,
     pub events: Vec<Event>,

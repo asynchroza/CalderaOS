@@ -9,4 +9,5 @@ pub mod quick;
 pub mod rules;
 pub mod session;
 pub mod settings;
+pub mod thermal;
 pub mod tracker;

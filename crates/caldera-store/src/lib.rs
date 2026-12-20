@@ -28,6 +28,10 @@ pub struct RoastSummary {
     pub total_s: f64,
     pub dtr: Option<f64>,
     pub notes: String,
+    /// Air temperature as the beans went in.
+    pub charge_et: Option<f64>,
+    pub soak_s: Option<f64>,
+    pub batch_in_session: Option<u32>,
 }
 
 impl From<&Roast> for RoastSummary {
@@ -45,6 +49,9 @@ impl From<&Roast> for RoastSummary {
             total_s: p.total,
             dtr: p.dtr,
             notes: r.notes.clone(),
+            charge_et: r.samples.first().map(|s| s.et),
+            soak_s: r.pre_charge.as_ref().and_then(|p| p.soak_seconds),
+            batch_in_session: r.pre_charge.as_ref().map(|p| p.batch_in_session),
         }
     }
 }

@@ -8,6 +8,7 @@ import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import { EVERYTHING, RoastSheet, type SheetShow } from "../components/RoastSheet";
 import { EVENTS, batchNumber, clock, longDate, loss, percent, shortDate, temp, timeOfDay } from "../lib/format";
+import { ordinal } from "../lib/thermal";
 import { useViewActive } from "../lib/view";
 import { attempt, send, useStore } from "../store";
 import { GraphDialog } from "./history/GraphDialog";
@@ -109,6 +110,7 @@ export function History() {
                 <thead>
                   <tr>
                     {["Batch", "Date", "Coffee", "Profile", "In → out"].map((h) => <th key={h} scope="col">{h}</th>)}
+                    <th scope="col" title="Air temperature as the beans went in, and which batch of the session it was">At charge</th>
                     {["Loss", "Time", "DTR"].map((h) => <th key={h} scope="col" className="r">{h}</th>)}
                   </tr>
                 </thead>
@@ -120,6 +122,7 @@ export function History() {
                       <td className="coffee">{r.coffee || "Unnamed"}</td>
                       <td className="muted profile" title={profileOf(r.profileId)}>{profileOf(r.profileId)}</td>
                       <td>{r.greenWeightG} → {r.roastedWeightG ?? "—"} g</td>
+                      <td>{temp(r.chargeEt, unit, 0)}{r.batchInSession ? ` · ${ordinal(r.batchInSession)}` : ""}</td>
                       <td className="r">{loss(r.greenWeightG, r.roastedWeightG)}</td>
                       <td className="r">{clock(r.totalS)}</td>
                       <td className="r">{percent(r.dtr)}</td>
@@ -151,6 +154,21 @@ export function History() {
               ].map(([name, value]) => (
                 <div className="stat" key={name}><span className="xs muted">{name}</span><b>{value}</b></div>
               ))}
+            </div>
+            <div>
+              <div className="small" style={{ fontWeight: 600, marginBottom: 4 }}>At charge</div>
+              <div className="stats">
+                {[
+                  ["Air temp", temp(roast.samples[0]?.et, unit)],
+                  ["Batch in session", roast.preCharge ? ordinal(roast.preCharge.batchInSession) : "—"],
+                  ["Soak", span(roast.preCharge?.soakSeconds)],
+                  ["Since last drop", span(roast.preCharge?.secondsSinceLastDrop)],
+                  ["Preheat", temp(roast.preCharge?.setpoint, unit, 0)],
+                  ["Ready", roast.preCharge ? (roast.preCharge.ready ? "Yes" : "No") : "—"],
+                ].map(([name, value]) => (
+                  <div className="stat" key={name}><span className="xs muted">{name}</span><b>{value}</b></div>
+                ))}
+              </div>
             </div>
             <div>
               <div className="small" style={{ fontWeight: 600, marginBottom: 4 }}>Events</div>

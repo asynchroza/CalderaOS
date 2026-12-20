@@ -98,7 +98,8 @@ function status(state: AppState, library: Library): [string, string] {
       if (s.controls.heat > 0) return [`Roaster connected, heater on at ${Math.round(s.controls.heat)}%`, "var(--warm)"];
       return s.hot ? ["Roaster connected, not heating · still hot", "var(--warm)"] : ["Roaster connected, not heating", "var(--mu)"];
     case "preheating": {
-      const eta = s.preheat?.ready ? "ready" : s.preheat?.etaS != null ? `about ${Math.max(1, Math.round(s.preheat.etaS / 60))} min` : null;
+      const soaking = s.preheat && s.preheat.readiness.state !== "heating";
+      const eta = s.preheat?.ready ? "ready" : soaking ? "soaking" : s.preheat?.etaS != null ? `about ${Math.max(1, Math.round(s.preheat.etaS / 60))} min` : null;
       return [`Heating to ${temp(s.preheat?.target ?? library.settings.preheat.target, unit, 0)}${eta ? ` · ${eta}` : ""}`, "var(--warm)"];
     }
     case "roasting":

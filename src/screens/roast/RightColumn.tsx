@@ -5,6 +5,7 @@ import type { Library } from "../../ipc/bindings/Library";
 import type { Setup } from "../../ipc/bindings/Setup";
 import { CommitInput, Confirm, ControlRow } from "../../components/ui";
 import { CHANNELS, EVENTS, clock, controlNumber, controlUnit, isSwitch, loss, rateToUnit, temp } from "../../lib/format";
+import { driftText, ordinal, waitingText } from "../../lib/thermal";
 import { send } from "../../store";
 
 export function machineControls(library: Library, state: AppState) {
@@ -65,8 +66,10 @@ interface Props {
 function WillFollow({ state, library, onProfile }: Pick<Props, "state" | "library" | "onProfile">) {
   const s = state.session;
   const armed = s.armed!;
-  const at = temp(armed.chargeBt, library.settings.unit, 0);
-  const preheat = s.phase !== "preheating" ? `Not started · ${at}` : s.preheat?.ready ? `At ${at} · ready` : `Heating to ${at}`;
+  // A later batch may preheat a little under the profile's charge temperature.
+  const at = temp(s.preheat?.target ?? armed.chargeBt, library.settings.unit, 0);
+  const preheat =
+    s.phase !== "preheating" ? `Not started · ${at}` : s.preheat?.ready ? `At ${at} · ready` : s.preheat?.readiness.state === "heating" ? `Heating to ${at}` : `Soaking at ${at}`;
   return (
     <section className="card-sm follow-card" aria-label="Profile to follow">
       <div className="xs muted">Will follow</div>
@@ -74,6 +77,28 @@ function WillFollow({ state, library, onProfile }: Pick<Props, "state" | "librar
       <div className="between small"><span className="muted">Preheat</span><b style={{ color: s.preheat?.ready ? "var(--on)" : undefined }}>{preheat}</b></div>
       <div className="between small"><span className="muted">Charge</span><b>{armed.autoDetect ? "Detected automatically" : "Press Charge"}</b></div>
       <button type="button" className="small muted" style={{ alignSelf: "flex-start", textDecoration: "underline", padding: "6px 0" }} onClick={(e) => onProfile(e.currentTarget)}>Change profile</button>
+    </section>
+  );
+}
+
+/** Is the machine as hot, right through, as it should be for beans? */
+function ReadyToCharge({ state, library }: { state: AppState; library: Library }) {
+  const preheat = state.session.preheat;
+  if (!preheat) return null;
+  const unit = library.settings.unit;
+  const { ready, readiness, airTarget, offsetC, batchInSession } = preheat;
+  return (
+    <section className="card-sm follow-card" aria-label="Ready to charge">
+      <div className="row" style={{ alignItems: "center" }}>
+        <span className="dot" style={{ width: 9, height: 9, background: ready ? "var(--on)" : "var(--warm)" }} />
+        <span className="h3">{ready ? "Ready to charge" : "Not ready to charge"}</span>
+      </div>
+      <div className="small muted" style={{ lineHeight: 1.45 }}>{waitingText(readiness, airTarget, unit)}</div>
+      {batchInSession > 1 && (
+        <div className="xs muted">
+          {ordinal(batchInSession)} batch this session{offsetC > 0 ? ` · preheating ${rateToUnit(offsetC, unit).toFixed(0)}° lower` : ""}
+        </div>
+      )}
     </section>
   );
 }
@@ -126,6 +151,9 @@ function Following({ state, library }: Props) {
             ? `CalderaOS runs the plan: Heat keeps the bean curve within ± ${Math.round(rateToUnit(follow.toleranceC, unit))}° when it's on Auto; Air and Drum follow their steps.`
             : "Following is paused. The profile stays on the graph so you can steer by eye."}
         </div>
+        {follow.drift && (
+          <div className="small" style={{ color: "var(--warm)", fontWeight: 600, lineHeight: 1.45 }}>{driftText(follow.drift, unit)}</div>
+        )}
         {on ? (
           <button type="button" className="btn on-s2" onClick={() => void send({ type: "take_over" })}>Take over</button>
         ) : (
@@ -181,6 +209,7 @@ function BeforeCharge({ state, library, onProfile, onPreheatSettings }: Props) {
   return (
     <>
       {s.armed && <WillFollow state={state} library={library} onProfile={onProfile} />}
+      <ReadyToCharge state={state} library={library} />
       <div className="row">
         <button type="button" className="btn preheat-btn" aria-pressed={preheating} onClick={() => void send({ type: "toggle_preheat" })}>
           {preheating && <span className="preheat-fill" style={{ width: `${Math.round((s.preheat?.progress ?? 0) * 100)}%` }} />}

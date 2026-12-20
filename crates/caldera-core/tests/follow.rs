@@ -136,6 +136,7 @@ fn a_past_roast_becomes_a_curve_and_the_controls_used() {
         reference_roast_id: None,
         charge_detected: None,
         follow: None,
+        pre_charge: None,
         units: Units::default(),
         events: vec![
             event(EventType::Charge, 0.0),

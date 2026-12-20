@@ -36,6 +36,28 @@ leaves the controls to you.
 | Tap **First crack** | Records the real time, replacing any estimate |
 | **Drop now** | Ends the roast. CalderaOS never drops for you |
 
+## Batch to batch
+
+The drum keeps heat from the roast before, so the same profile runs faster on a warm machine. The
+bean probe settles long before the drum does; the **air** temperature is the closest a machine
+without a drum probe comes to it.
+
+- **Ready to charge** shows while preheating. It needs the bean temperature settled, the air
+  temperature holding still for 60 s and, with a profile made from a roast, the air within ± 2° of
+  where that roast was charged. Charging early is allowed; CalderaOS says so and records it.
+- **A later batch** (one within an hour of the last drop, unless you cooled the machine down) can
+  preheat lower. Set how much under Settings → Batch to batch; it is off until you do.
+- **Drift warnings.** While following, the roast is compared with the reference roast at the turning
+  point and at 120, 150, 170 and 190 °C: how many seconds ahead or behind, and how much hotter the
+  air is. Without a reference roast, only the times are compared, against the curve.
+- **In History**, each roast shows the air temperature at charge, how long it soaked, which batch of
+  the session it was and whether it was ready. The roast file also keeps the last 3 minutes of
+  readings before charge (`preCharge`).
+
+If it never shows ready because the air sits above the reference's, the reference was probably
+charged on a colder drum than you have now. Set a lower preheat for later batches, or make the
+profile from a roast that had soaked longer.
+
 ## Plans
 
 Each plan is a list of steps. A step has:

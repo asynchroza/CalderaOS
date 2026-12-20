@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
+import type { Drift } from "../ipc/bindings/Drift";
 import type { FollowMode } from "../ipc/bindings/FollowMode";
 import type { Profile } from "../ipc/bindings/Profile";
 import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
@@ -42,6 +43,7 @@ const follow = {
   drop: { due: null, remainingS: 225, progress: 0.6, t: 585, bt: 208 },
   fcT: 480,
   fcBt: 196,
+  drift: null as Drift | null,
 };
 const roasting = (extra: Partial<typeof follow> = {}, events: any[] = []) =>
   appState({
@@ -141,7 +143,7 @@ describe("Roasting with a profile", () => {
     const state = appState({
       phase: "preheating",
       bt: 199.7,
-      preheat: { ready: true, etaS: null, progress: 1, target: 200 },
+      preheat: { ready: true, readiness: { state: "ready" as const }, airTarget: null, offsetC: 0, batchInSession: 1, etaS: null, progress: 1, target: 200 },
       setup: { profileId: "p_1", referenceRoastId: null, coffee: "", greenWeightG: 150, follow: true },
       armed: { profileId: "p_1", name: "Ethiopia light", chargeBt: 200, toleranceC: 3, detect: true, autoDetect: true },
     });
@@ -152,6 +154,22 @@ describe("Roasting with a profile", () => {
     click(/^Charge now/);
     click("Roast without following");
     expect(intents()).toEqual([{ type: "charge" }, { type: "set_setup", setup: { ...state.session.setup, follow: false } }]);
+  });
+
+  it("says why the roaster is not ready for beans", () => {
+    const preheat = { ready: false, readiness: { state: "air_off" as const, by_c: 5.2 }, airTarget: 166.6, offsetC: 3, batchInSession: 2, etaS: null, progress: 1, target: 197 };
+    arrange(appState({ phase: "preheating", preheat }), withProfile, answers);
+    show(<Roast />);
+    const card = screen.getByRole("region", { name: "Ready to charge" });
+    expect(card.textContent).toContain("Not ready to charge");
+    expect(card.textContent).toContain("Air is 5.2° above the reference roast's 166.6°");
+    expect(card.textContent).toContain("2nd batch this session · preheating 3° lower");
+  });
+
+  it("keeps the latest drift from the reference on screen", () => {
+    arrange(roasting({ drift: { checkpointC: 150, reached: true, lateS: -23.6, btC: null, etC: 10.8 } }), withProfile, answers);
+    show(<Roast />);
+    expect(screen.getByText("150°: 24 s ahead · air 10.8° hotter")).toBeTruthy();
   });
 
   it("shows what the plan is doing and lets each control be taken or given back", () => {
