@@ -35,6 +35,11 @@
   --shadow: 0 20px 60px rgba(0,0,0,.18);
 }
 
+/* The shade behind a full-size dialog. Named on ::backdrop too, which older WebKit does not
+   let inherit from the page. */
+:root, .theme-dark, ::backdrop { --scrim: rgba(0,0,0,.6); }
+.theme-light, .theme-light ::backdrop { --scrim: rgba(20,20,25,.38); }
+
 /* Spacing scale: 4 8 12 16 20 24 32 48. Radii: 10 (inner), 14 (controls), 20–22 (cards), 999 (pills). */
 
 * { box-sizing: border-box; }

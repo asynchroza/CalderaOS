@@ -1,13 +1,16 @@
 // Past roasts, one roast in detail, and its exports.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { save } from "@tauri-apps/plugin-dialog";
 import * as api from "../ipc/api";
 import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
-import { RoastChart } from "../components/RoastChart";
+import { EVERYTHING, RoastSheet, type SheetShow } from "../components/RoastSheet";
 import { EVENTS, batchNumber, clock, longDate, loss, percent, shortDate, temp, timeOfDay } from "../lib/format";
+import { useViewActive } from "../lib/view";
 import { attempt, send, useStore } from "../store";
+import { GraphDialog } from "./history/GraphDialog";
 
 export function History() {
   const library = useStore((s) => s.library)!;
@@ -17,6 +20,20 @@ export function History() {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<RoastDetail | null>(null);
   const [notes, setNotes] = useState("");
+  const [open, setOpen] = useState(false);
+  // Kept while History stays loaded, so the dialog reopens with the same lines.
+  const [show, setShow] = useState<SheetShow>(EVERYTHING);
+  const thumb = useRef<HTMLButtonElement>(null);
+  const active = useViewActive();
+  // Put away when another tab is shown: a modal left open would block the whole app unseen.
+  useEffect(() => {
+    if (!active) setOpen(false);
+  }, [active]);
+  const close = () => {
+    // Gone before focusing: nothing outside an open modal can take focus.
+    flushSync(() => setOpen(false));
+    thumb.current?.focus();
+  };
 
   const unit = library.settings.unit;
   const profileOf = (id: string | null) => library.profiles.find((p) => p.id === id)?.name ?? "No profile";
@@ -120,9 +137,9 @@ export function History() {
               <div className="xs muted">{batchNumber(roast.batch)} · {longDate(roast.startedAt)} · {timeOfDay(roast.startedAt)} · {roast.machine.name}</div>
               <h2 className="h2" style={{ marginTop: 2 }}>{roast.coffee || "Unnamed"}</h2>
             </div>
-            <div className="on-s2 detail-chart">
-              <RoastChart label={`Curves for roast ${roast.batch}`} unit={unit} samples={roast.samples} events={roast.events} ror={detail.ror} />
-            </div>
+            <button ref={thumb} type="button" className="on-s2 detail-chart" aria-label="Open the roast graph" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+              <RoastSheet samples={roast.samples} events={roast.events} ror={detail.ror} unit={unit} show={EVERYTHING} aria-hidden="true" />
+            </button>
             <div className="stats">
               {[
                 ["Total time", clock(phase.total)],
@@ -179,6 +196,18 @@ export function History() {
         )}
       </div>
 
+      {open && active && detail && roast && (
+        <GraphDialog
+          key={roast.id}
+          detail={detail}
+          profile={library.profiles.find((p) => p.id === roast.profileId)?.name}
+          unit={unit}
+          show={show}
+          onShow={setShow}
+          onMoveTp={moveTp}
+          onClose={close}
+        />
+      )}
     </div>
   );
 }

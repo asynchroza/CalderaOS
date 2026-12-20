@@ -8,10 +8,27 @@ import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { clock, fromUnit, temp } from "../lib/format";
 
 /** A pause longer than this between readings is drawn as a gap. */
-const GAP_S = 5;
-const TEMP_MIN = 60;
-const TEMP_MAX = 270;
-const ROR_MAX = 30;
+export const GAP_S = 5;
+export const TEMP_MIN = 60;
+export const TEMP_MAX = 270;
+export const ROR_MAX = 30;
+
+/** An SVG path through readings, lifting the pen over gaps. */
+export function linePath<T extends { t: number }>(points: T[], value: (p: T) => number, x: (t: number) => number, y: (v: number) => number) {
+  let d = "";
+  let previous = -Infinity;
+  for (const p of points) {
+    const move = p.t - previous > GAP_S;
+    d += `${move ? "M" : "L"}${x(p.t).toFixed(1)} ${y(value(p)).toFixed(1)}`;
+    previous = p.t;
+  }
+  return d;
+}
+
+/** Gridlines sit on round numbers in the unit shown. */
+export const tempTicks = (unit: TempUnit) => (unit === "F" ? [500, 400, 300, 200] : [270, 220, 170, 120, 70]);
+/** The right-hand scale: what to print, and where that is in °C per minute. */
+export const rorTicks = (unit: TempUnit) => (unit === "F" ? [18, 36, 54] : [10, 20, 30]).map((shown) => ({ shown, value: unit === "F" ? (shown * 5) / 9 : shown }));
 
 export const CSS_PALETTE = {
   grid: "var(--grid)",
@@ -106,16 +123,7 @@ export const RoastChart = memo(function RoastChart(props: Props) {
   const Y = (v: number) => 460 - (v - TEMP_MIN) * (430 / (TEMP_MAX - TEMP_MIN));
   const YR = (r: number) => 460 - r * (430 / ROR_MAX);
 
-  function path<T extends { t: number }>(points: T[], value: (p: T) => number, y: (v: number) => number) {
-    let d = "";
-    let previous = -Infinity;
-    for (const p of points) {
-      const move = p.t - previous > GAP_S;
-      d += `${move ? "M" : "L"}${X(p.t).toFixed(1)} ${y(value(p)).toFixed(1)}`;
-      previous = p.t;
-    }
-    return d;
-  }
+  const path = <T extends { t: number }>(points: T[], value: (p: T) => number, y: (v: number) => number) => linePath(points, value, X, y);
 
   /** Bean temperature near `t`, for events marked while there was no reading. */
   const nearestBt = (t: number) => {
@@ -124,10 +132,7 @@ export const RoastChart = memo(function RoastChart(props: Props) {
     return best?.bt;
   };
 
-  // Gridlines sit on round numbers in the unit shown.
-  const ticks = unit === "F" ? [500, 400, 300, 200] : [270, 220, 170, 120, 70];
-  const rorTicks = unit === "F" ? [18, 36, 54] : [10, 20, 30];
-  const rorScale = unit === "F" ? 5 / 9 : 1;
+  const ticks = tempTicks(unit);
   const step = tMax > 1440 ? 4 : 2;
   const minutes = Array.from({ length: Math.floor(tMax / 60 / step) + 1 }, (_, i) => i * step);
   const now = live ? samples[samples.length - 1] : undefined;
@@ -144,8 +149,8 @@ export const RoastChart = memo(function RoastChart(props: Props) {
         {ticks.map((v) => (
           <text key={v} x={34} y={Y(fromUnit(v, unit)) + 3.5} textAnchor="end">{v}</text>
         ))}
-        {rorTicks.map((r, i) => (
-          <text key={r} x={983} y={YR(r * rorScale) - 5} textAnchor="end">{i === 2 ? `${r} °/min` : r}</text>
+        {rorTicks(unit).map((r, i) => (
+          <text key={r.shown} x={983} y={YR(r.value) - 5} textAnchor="end">{i === 2 ? `${r.shown} °/min` : r.shown}</text>
         ))}
         {minutes.map((m) => (
           <text key={m} x={X(m * 60)} y={492} textAnchor={m === 0 ? "start" : "middle"}>{m}:00</text>
