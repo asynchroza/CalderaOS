@@ -37,7 +37,12 @@ export function History() {
   };
 
   const unit = library.settings.unit;
-  const profileOf = (id: string | null) => library.profiles.find((p) => p.id === id)?.name ?? "No profile";
+  // A roast made with Roast again points at the roast it repeated, which is no longer a profile once the roast is saved.
+  const profileName = (id: string | null) => {
+    const repeated = library.roasts.find((r) => r.id === id);
+    return library.profiles.find((p) => p.id === id)?.name ?? (repeated ? `Repeat of ${batchNumber(repeated.batch)}` : undefined);
+  };
+  const profileOf = (id: string | null) => profileName(id) ?? "No profile";
   const needle = query.trim().toLowerCase();
   const rows = library.roasts.filter((r) => !needle || [r.coffee, profileOf(r.profileId), r.notes].some((s) => s.toLowerCase().includes(needle)));
   const id = selected ?? library.roasts[0]?.id;
@@ -218,7 +223,7 @@ export function History() {
         <GraphDialog
           key={roast.id}
           detail={detail}
-          profile={library.profiles.find((p) => p.id === roast.profileId)?.name}
+          profile={profileName(roast.profileId)}
           unit={unit}
           show={show}
           onShow={setShow}

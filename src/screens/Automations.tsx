@@ -70,7 +70,7 @@ export function Automations() {
   const sets = [
     { id: "safety", name: "Safety", meta: "Always on, every roast" },
     { id: "always", name: "Every roast", meta: "Runs with or without a profile" },
-    ...library.profiles.map((p) => ({ id: p.id, name: p.name, meta: about(p) })),
+    ...library.profiles.filter((p) => !p.temporary).map((p) => ({ id: p.id, name: p.name, meta: about(p) })),
   ];
   const current = sets.find((s) => s.id === setId) ?? sets[1];
   const batch = reference ? batchNumber(reference.roast.batch) : "";

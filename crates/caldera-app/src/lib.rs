@@ -51,6 +51,8 @@ pub struct App {
     settings: Settings,
     rules: Vec<Rule>,
     profiles: Vec<Profile>,
+    /// The plan made by Roast again, while it is the selected profile.
+    roast_plan: Option<Profile>,
     roasts: Vec<RoastSummary>,
     session: Session,
     registry: Registry,
@@ -204,6 +206,7 @@ impl App {
             settings,
             rules,
             profiles,
+            roast_plan: None,
             roasts,
             session,
             registry,
@@ -449,7 +452,7 @@ impl App {
         Library {
             settings: self.settings.clone(),
             rules: self.rules.clone(),
-            profiles: self.profiles.clone(),
+            profiles: self.profiles.iter().chain(&self.roast_plan).cloned().collect(),
             roasts: self.roasts.clone(),
             machines: self.registry.descriptors(),
             machine_problems: self.machine_problems.clone(),
@@ -512,11 +515,16 @@ impl App {
     }
 
     fn profile(&self, id: &str) -> Option<&Profile> {
-        self.profiles.iter().find(|p| p.id == id)
+        self.profiles.iter().chain(&self.roast_plan).find(|p| p.id == id)
     }
 
     fn apply_setup(&mut self, mut setup: Setup) {
         setup.profile_id = setup.profile_id.filter(|id| self.profile(id).is_some());
+        // The plan is for the roast it was made for: choosing anything else lets it go.
+        if self.roast_plan.as_ref().is_some_and(|p| setup.profile_id.as_deref() != Some(&p.id)) {
+            self.roast_plan = None;
+            self.emit_library();
+        }
         let profile = setup.profile_id.as_deref().and_then(|id| self.profile(id)).cloned();
         setup.reference_roast_id = profile.as_ref().and_then(|p| p.reference_roast_id.clone());
         // Another roaster's temperatures say nothing about this one's.

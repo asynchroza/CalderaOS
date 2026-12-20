@@ -1,8 +1,10 @@
 //! The whole roast flow through the real threads, against the simulated roaster.
 
 use caldera_app::*;
-use caldera_core::model::{Channel, ChargeSource, EventType, LinkKind};
-use caldera_core::profile::Profile;
+use caldera_core::model::{
+    Channel, ChargeSource, Event, EventType, LinkKind, MachineRef, Roast, Sample, Units, ROAST_FORMAT, ROAST_VERSION,
+};
+use caldera_core::profile::{Curve, Profile, StepValue};
 use caldera_core::rules::{Action, Repeat, Rule, Trigger};
 use caldera_core::session::{Notice, Phase};
 use caldera_core::settings::{MachineConfig, Settings};
@@ -129,6 +131,92 @@ fn a_saved_profile_is_followed_from_the_moment_the_beans_go_in() {
     let copy = app.call(move |a| a.profile_from_roast(&roast.id));
     // Dropped seconds after charge, so there is no curve to copy.
     assert!(copy.unwrap().is_err());
+}
+
+/// A finished roast that left its profile behind: heat eased from full to 60 and then 45.
+fn past_roast() -> Roast {
+    let points = serde_json::from_str::<Profile>(include_str!("../../caldera-core/tests/fixtures/ethiopia_light.json"))
+        .unwrap()
+        .curve
+        .unwrap()
+        .points;
+    let curve = Curve::new(&points);
+    let heat = |t: f64| if t < 120.0 { 100.0 } else if t < 300.0 { 60.0 } else { 45.0 };
+    let sample = |i: u32| {
+        let t = f64::from(i);
+        Sample { t, bt: curve.at(t), et: 220.0, heat: heat(t), air: 30.0, drum: 60.0, target: 230.0 }
+    };
+    let event = |kind, t: f64| Event { kind, t, bt: Some(curve.at(t)), auto: false, estimated: false };
+    Roast {
+        format: ROAST_FORMAT.into(),
+        version: ROAST_VERSION,
+        id: "r_007".into(),
+        batch: 7,
+        started_at: "2026-12-01T10:00:00+00:00".into(),
+        machine: MachineRef { id: M2_LITE.into(), name: "M2 Lite".into(), connection: LinkKind::Usb },
+        coffee: "Guji".into(),
+        green_weight_g: 175.0,
+        roasted_weight_g: None,
+        profile_id: Some("p_deleted".into()),
+        reference_roast_id: None,
+        charge_detected: None,
+        follow: None,
+        pre_charge: None,
+        units: Units::default(),
+        events: vec![
+            event(EventType::Charge, 0.0),
+            event(EventType::Tp, 71.0),
+            event(EventType::DryEnd, 270.0),
+            event(EventType::FcStart, 480.0),
+            event(EventType::Drop, 584.0),
+        ],
+        automations_run: Vec::new(),
+        undone: Vec::new(),
+        samples: (0..=584).map(sample).collect(),
+        notes: String::new(),
+    }
+}
+
+#[test]
+fn roasting_again_follows_that_roast_not_its_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    caldera_store::Store::open(dir.path()).unwrap().save_roast(&past_roast(), 30.0).unwrap();
+    let (app, _events) = start(dir.path());
+    connect(&app);
+
+    send(&app, Intent::RoastAgain { id: "r_007".into() });
+    let state = app.call(|a| a.snapshot().state).unwrap();
+    let setup = state.session.setup;
+    assert_eq!((setup.coffee.as_str(), setup.green_weight_g), ("Guji", 175.0));
+    assert_eq!(setup.profile_id.as_deref(), Some("r_007"));
+    assert_eq!(setup.reference_roast_id.as_deref(), Some("r_007"));
+    assert!(setup.follow);
+    assert_eq!(state.session.armed.map(|a| a.name), Some("Repeat of #007".into()));
+
+    // The controls as they were run, kept for the roast only.
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    let plan = library.profiles.iter().find(|p| p.id == "r_007").unwrap();
+    assert!(plan.temporary);
+    let heat: Vec<StepValue> = plan.plan.as_ref().unwrap().heat.iter().map(|s| s.value).collect();
+    assert_eq!(heat, [100.0, 60.0, 45.0].map(StepValue::Percent));
+    assert!(!dir.path().join("profiles").exists() || std::fs::read_dir(dir.path().join("profiles")).unwrap().next().is_none());
+
+    send(&app, Intent::TogglePreheat);
+    wait(&app, "a hot drum", |s| s.session.bt.is_some_and(|bt| bt > 190.0));
+    send(&app, Intent::SimulateBeans);
+    wait(&app, "charge", |s| s.session.phase == Phase::Roasting && s.session.follow.is_some());
+    send(&app, Intent::Drop);
+    send(&app, Intent::Save);
+    wait(&app, "idle", |s| s.session.phase == Phase::Idle && s.batch == 9);
+    let id = app.call(|a| a.snapshot().library.roasts.iter().find(|r| r.batch == 8).unwrap().id.clone()).unwrap();
+    let roast = app.call(move |a| a.roast_detail(&id)).unwrap().unwrap().roast;
+    assert_eq!((roast.profile_id.as_deref(), roast.reference_roast_id.as_deref()), (Some("r_007"), Some("r_007")));
+
+    // Choosing something else lets the plan go.
+    let mut setup = app.call(|a| a.snapshot().state.session.setup).unwrap();
+    setup.profile_id = None;
+    send(&app, Intent::SetSetup { setup });
+    assert!(app.call(|a| a.snapshot().library.profiles).unwrap().is_empty());
 }
 
 #[test]
