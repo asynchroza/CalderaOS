@@ -62,6 +62,15 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 12px; font: inher
 .banner { padding: 10px 16px; border-radius: 14px; background: var(--s1); box-shadow: inset 0 0 0 1.5px var(--warm); font-weight: 600; font-size: 14px; }
 .roast-body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 28vw, 320px); gap: 12px; align-items: start; }
 @media (max-width: 759px) { .roast-body { grid-template-columns: minmax(0, 1fr); } }
+/* With the columns side by side, the page stays put and each one scrolls by itself. The padding
+   gives focus rings room inside the scrolling edge. */
+@media (min-width: 760px) {
+  .roast-page { height: 100%; min-height: 0; }
+  .roast-page > * { flex-shrink: 0; }
+  .roast-page > .roast-body { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .roast-body > * { min-height: 0; overflow-y: auto; padding: 4px; margin: -4px; }
+  .roast-body > * > * { flex-shrink: 0; }
+}
 .chart-card { padding: 16px 18px 10px; display: flex; flex-direction: column; gap: 10px; position: relative; }
 .chart { width: 100%; height: auto; display: block; }
 .phasebar { display: flex; gap: 3px; height: 6px; }
@@ -107,19 +116,40 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .valbox { display: flex; align-items: center; background: var(--s2); border-radius: 12px; }
 .valbox span { min-width: 64px; text-align: center; font-weight: 600; font-size: 16px; }
 
+/* Automations and History: as on Roast, once all the columns fit in one row. */
+@media (min-width: 1060px) {
+  .split-page { height: 100%; min-height: 0; }
+  .split-page > .cols { flex: 1; min-height: 0; flex-wrap: nowrap; }
+  .split-page > .cols > * { max-height: 100%; overflow-y: auto; }
+  .split-page > .cols > * > * { flex-shrink: 0; }
+  .split-page > .cols > .mid { padding: 4px; margin: -4px; }
+  .split-page > .cols > .hist-detail { flex: 0 0 clamp(420px, 40vw, 540px); }
+  /* The graph gives up height first; below this the column scrolls. */
+  .split-page > .cols > .hist-detail > .detail-chart { flex-shrink: 1; min-height: 130px; }
+}
+
 /* History */
 .hist-list { flex: 999 1 560px; min-width: 0; padding: 8px; }
 .hist-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 10px 10px; }
 .search { width: 260px; max-width: 100%; padding: 2px 0; }
 .search .input { height: 40px; border-radius: 999px; }
-.hist-detail { flex: 1 1 400px; max-width: 480px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
-.table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 720px; font-size: 13px; }
-.table th, .table td { padding: 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--s2); }
+.hist-detail { flex: 1 1 400px; max-width: 540px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+/* Kept short, so a roast's details fit the window without scrolling. */
+.detail-chart { display: flex; flex-direction: column; border-radius: 14px; }
+.detail-chart .chart { min-height: 0; }
+.hist-detail .stat { padding: 7px 12px; }
+.hist-detail textarea.input { min-height: 52px; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.detail-actions .btn { flex: 1 0 auto; height: 40px; padding: 0 12px; font-size: 13px; }
+.detail-later { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--s2); }
+.table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 600px; font-size: 13px; }
+.table th, .table td { padding: 12px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--s2); }
 .table thead th { color: var(--mu); font-weight: 600; font-size: 12px; }
 .table tbody tr { cursor: pointer; }
 .table tbody tr[aria-selected="true"] > * { background: var(--s2); }
 .table .r { text-align: right; }
-.table td.coffee { font-weight: 700; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.table td.coffee { font-weight: 700; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.table td.profile { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .stat { padding: 10px 12px; border-radius: 14px; background: var(--s2); }
 .stat b { display: block; font-size: 15px; font-weight: 600; margin-top: 2px; }

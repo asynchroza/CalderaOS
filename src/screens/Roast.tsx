@@ -145,7 +145,7 @@ export function Roast() {
   const recent = library.roasts.slice(0, 3);
 
   return (
-    <div className="page">
+    <div className="page roast-page">
       {lost && <div className="banner" role="alert">Roaster disconnected, reconnecting… It can't be controlled until it's back.</div>}
 
       <section className="hero">

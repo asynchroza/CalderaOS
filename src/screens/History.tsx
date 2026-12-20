@@ -72,7 +72,7 @@ export function History() {
   const span = (v: number | null | undefined) => (v == null ? "—" : clock(v));
 
   return (
-    <div className="page">
+    <div className="page split-page">
       <div className="cols">
         <main className="card hist-list">
           <div className="hist-head">
@@ -101,7 +101,7 @@ export function History() {
                       <th scope="row">{batchNumber(r.batch)}</th>
                       <td>{shortDate(r.startedAt)}</td>
                       <td className="coffee">{r.coffee || "Unnamed"}</td>
-                      <td className="muted">{profileOf(r.profileId)}</td>
+                      <td className="muted profile" title={profileOf(r.profileId)}>{profileOf(r.profileId)}</td>
                       <td>{r.greenWeightG} → {r.roastedWeightG ?? "—"} g</td>
                       <td className="r">{loss(r.greenWeightG, r.roastedWeightG)}</td>
                       <td className="r">{clock(r.totalS)}</td>
@@ -115,12 +115,12 @@ export function History() {
         </main>
 
         {detail && roast && phase && (
-          <aside className="card hist-detail" aria-label="Roast detail">
+          <aside key={roast.id} className="card hist-detail" aria-label="Roast detail">
             <div>
               <div className="xs muted">{batchNumber(roast.batch)} · {longDate(roast.startedAt)} · {timeOfDay(roast.startedAt)} · {roast.machine.name}</div>
               <h2 className="h2" style={{ marginTop: 2 }}>{roast.coffee || "Unnamed"}</h2>
             </div>
-            <div className="on-s2" style={{ borderRadius: 14 }}>
+            <div className="on-s2 detail-chart">
               <RoastChart label={`Curves for roast ${roast.batch}`} unit={unit} samples={roast.samples} events={roast.events} ror={detail.ror} />
             </div>
             <div className="stats">
@@ -136,34 +136,33 @@ export function History() {
               ))}
             </div>
             <div>
-              <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>Events</div>
-              {roast.events.map((e) => (
-                <div key={e.type} className="wrap-row small muted" style={{ minHeight: 24 }}>
-                  <span>{EVENTS[e.type]}{e.estimated ? " (est.)" : e.auto ? " (auto)" : ""} {clock(e.t)} · {temp(e.bt, unit)}</span>
-                  {e.type === "tp" && (
-                    <>
-                      <button type="button" className="chip" aria-label="Move turning point 1 second earlier" onClick={() => moveTp(-1)}>−1 s</button>
-                      <button type="button" className="chip" aria-label="Move turning point 1 second later" onClick={() => moveTp(1)}>+1 s</button>
-                    </>
-                  )}
-                </div>
-              ))}
+              <div className="small" style={{ fontWeight: 600, marginBottom: 4 }}>Events</div>
+              <div className="wrap-row" style={{ gap: "2px 16px" }}>
+                {roast.events.map((e) => (
+                  <div key={e.type} className="wrap-row small muted" style={{ minHeight: 24 }}>
+                    <span>{EVENTS[e.type]}{e.estimated ? " (est.)" : e.auto ? " (auto)" : ""} {clock(e.t)} · {temp(e.bt, unit)}</span>
+                    {e.type === "tp" && (
+                      <>
+                        <button type="button" className="chip" aria-label="Move turning point 1 second earlier" onClick={() => moveTp(-1)}>−1 s</button>
+                        <button type="button" className="chip" aria-label="Move turning point 1 second later" onClick={() => moveTp(1)}>+1 s</button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
             <label className="field">
               Notes
               <textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== roast.notes && void attempt(api.updateRoast(roast.id, { notes }))} />
             </label>
-            <div className="three">
+            <div className="detail-actions">
               <button type="button" className="btn" style={{ background: "var(--cta)", color: "var(--oncta)" }} onClick={() => void exportFile("pdf")}>PDF</button>
               <button type="button" className="btn on-s2" onClick={() => void exportFile("json")}>JSON</button>
               <button type="button" className="btn on-s2" onClick={() => void exportFile("csv")}>Log file</button>
-            </div>
-            <div className="row">
-              <button type="button" className="btn on-s2" style={{ flex: 1, height: 44 }} onClick={saveAsProfile}>Save as profile</button>
+              <button type="button" className="btn on-s2" onClick={saveAsProfile}>Save as profile</button>
               <button
                 type="button"
                 className="btn on-s2"
-                style={{ flex: 1, height: 44 }}
                 onClick={() => {
                   void send({ type: "roast_again", id: roast.id });
                   navigate("/");
@@ -172,7 +171,7 @@ export function History() {
                 Roast again
               </button>
             </div>
-            <div className="small muted" style={{ display: "flex", gap: 10, padding: 12, borderRadius: 14, boxShadow: "inset 0 0 0 1px var(--s2)" }}>
+            <div className="xs muted detail-later">
               <span className="badge badge-soon">Later</span>
               <span>AI roast feedback with your own LLM API key. Only this roast's data is sent, and only when you ask.</span>
             </div>

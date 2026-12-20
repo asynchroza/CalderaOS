@@ -89,7 +89,7 @@ export function Automations() {
   }
 
   return (
-    <div className="page">
+    <div className="page split-page">
       <div className="cols">
         <aside className="card sets" aria-label="Rule sets">
           {sets.map((s, i) => (
