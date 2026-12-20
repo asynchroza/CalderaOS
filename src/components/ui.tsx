@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink } from "react-router";
+import { useViewActive } from "../lib/view";
 import { useStore } from "../store";
 
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
@@ -169,7 +169,18 @@ export function Popover({ anchor, side, width = 380, onClose, label, children }:
   );
 }
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+interface DialogProps {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** Put away while its tab is hidden: a modal left open there would block the whole app unseen. */
+export function Dialog(props: DialogProps) {
+  return useViewActive() ? <Modal {...props} /> : null;
+}
+
+function Modal({ title, onClose, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -221,21 +232,5 @@ export function Toasts() {
         ))}
       </div>
     </div>
-  );
-}
-
-export function TopBar({ children }: { children?: ReactNode }) {
-  return (
-    <header className="top">
-      <span className="brand">CalderaOS</span>
-      <nav className="nav" aria-label="Main">
-        <NavLink to="/" end>Roast</NavLink>
-        <NavLink to="/automations">Profiles &amp; automations</NavLink>
-        <NavLink to="/history">History</NavLink>
-        <NavLink to="/settings">Settings</NavLink>
-      </nav>
-      <span className="grow" />
-      {children}
-    </header>
   );
 }

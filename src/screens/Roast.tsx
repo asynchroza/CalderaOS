@@ -1,13 +1,13 @@
 // The home screen: idle → preheating → roasting → cooling (docs/spec/02-roast.html).
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
 import * as api from "../ipc/api";
 import type { AppState } from "../ipc/bindings/AppState";
 import type { Library } from "../ipc/bindings/Library";
 import type { Sample } from "../ipc/bindings/Sample";
 import { RoastChart } from "../components/RoastChart";
 import { Confirm } from "../components/ui";
-import { batchNumber, clock, temp, timeOfDay, rateToUnit } from "../lib/format";
+import { batchNumber, clock, roastStage, temp, timeOfDay, rateToUnit } from "../lib/format";
+import { useViewActive } from "../lib/view";
 import { send, useStore } from "../store";
 import { AutomationsPopover, PreheatPopover, ProfilePopover } from "./roast/Popovers";
 import { RightColumn } from "./roast/RightColumn";
@@ -19,9 +19,10 @@ const SERIES = [
   ["ref", "Reference", "var(--mu)"],
 ] as const;
 
-/** Space, D and Ctrl/⌘+Z (spec §4). */
-function useShortcuts() {
+/** Space, D and Ctrl/⌘+Z (spec §4), on the Roast tab only. */
+function useShortcuts(active: boolean) {
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.repeat || e.altKey || /INPUT|TEXTAREA|SELECT/.test(target.tagName)) return;
@@ -40,7 +41,7 @@ function useShortcuts() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [active]);
 }
 
 function useReference(id: string | null) {
@@ -59,7 +60,6 @@ function useReference(id: string | null) {
 function status(state: AppState, library: Library): [string, string] {
   const s = state.session;
   const unit = library.settings.unit;
-  const has = (kind: string) => s.events.some((e) => e.type === kind);
   switch (s.phase) {
     case "idle":
       if (!s.connected) return [state.connection === "disconnected" ? "Roaster not found" : "Looking for the roaster…", "var(--warm)"];
@@ -69,7 +69,7 @@ function status(state: AppState, library: Library): [string, string] {
       return [`Heating to ${temp(library.settings.preheat.target, unit, 0)}${eta ? ` · ${eta}` : ""}`, "var(--warm)"];
     }
     case "roasting":
-      return [has("fc_start") ? "Development" : has("dry_end") ? "Maillard" : "Drying", "var(--mu)"];
+      return [roastStage(s.events), "var(--mu)"];
     case "cooling": {
       const drop = s.events.find((e) => e.type === "drop");
       return [`Dropped at ${clock(drop?.t ?? s.t)} · cooling ${clock(s.coolingS)}`, "var(--et)"];
@@ -87,15 +87,18 @@ export function Roast() {
   const [popover, setPopover] = useState<{ kind: "auto" | "profile" | "preheat"; anchor: HTMLElement } | null>(null);
   const close = useCallback(() => setPopover(null), []);
   const toggle = (kind: "auto" | "profile" | "preheat", anchor: HTMLElement) => setPopover((p) => (p?.kind === kind ? null : { kind, anchor }));
-  useShortcuts();
+  const active = useViewActive();
+  useShortcuts(active);
+  // A popover does not follow you to another tab.
+  useEffect(() => {
+    if (!active) setPopover(null);
+  }, [active]);
 
   const s = state.session;
   const unit = library.settings.unit;
   const before = s.phase === "idle" || s.phase === "preheating";
   const reference = useReference(s.setup.referenceRoastId);
   const [statusText, statusColor] = status(state, library);
-  const machine = library.machines.find((m) => m.id === library.settings.machine?.id);
-  const dot = state.connection === "connected" ? "var(--on)" : state.connection === "disconnected" ? "var(--danger)" : "var(--warm)";
   const rulesOn = s.rules.filter((r) => r.status.state !== "off").length;
   const lost = !s.connected && !before;
 
@@ -107,30 +110,6 @@ export function Roast() {
 
   return (
     <div className="page">
-      <header className="top">
-        <span className="brand">CalderaOS</span>
-        <span className="pill-status" title={state.endpoint ?? undefined}>
-          <span className="dot" style={{ background: dot }} />
-          {machine?.name ?? "Roaster"}
-          <span className="sr-only">: {state.connection}</span>
-        </span>
-        <span className="small muted">
-          {[s.setup.coffee, `${s.setup.greenWeightG} g`, batchNumber(state.batch)].filter(Boolean).join(" · ")}
-        </span>
-        {state.simulated && <span className="badge">Simulated roaster</span>}
-        <span className="grow" />
-        <button type="button" className="btn" style={{ height: 44, fontSize: 13, padding: "0 14px" }} aria-expanded={popover?.kind === "auto"} onClick={(e) => toggle("auto", e.currentTarget)}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
-          Automations <span className="badge">{rulesOn}/{s.rules.length}</span>
-        </button>
-        <Link className="btn-icon" to="/history" aria-label="History">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-        </Link>
-        <Link className="btn-icon" to="/settings" aria-label="Settings">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
-        </Link>
-      </header>
-
       {lost && <div className="banner" role="alert">Roaster disconnected, reconnecting… It can't be controlled until it's back.</div>}
 
       <section className="hero">
@@ -147,6 +126,15 @@ export function Roast() {
               <div className="metric">{s.ror == null ? "—" : rateToUnit(s.ror, unit).toFixed(1)}<span className="muted" style={{ fontSize: 15, fontWeight: 500 }}> °/min</span></div>
             </div>
           )}
+        </div>
+        <div className="hero-side">
+          <span className="small muted">
+            {[s.setup.coffee, `${s.setup.greenWeightG} g`, batchNumber(state.batch)].filter(Boolean).join(" · ")}
+          </span>
+          <button type="button" className="btn" style={{ height: 44, fontSize: 13, padding: "0 14px" }} aria-expanded={popover?.kind === "auto"} onClick={(e) => toggle("auto", e.currentTarget)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
+            Automations <span className="badge">{rulesOn}/{s.rules.length}</span>
+          </button>
         </div>
       </section>
 
@@ -173,7 +161,7 @@ export function Roast() {
                 ))}
               </div>
             </div>
-            <div className="phasebar" aria-hidden="true" style={{ visibility: before ? "hidden" : "visible" }}>
+            <div className="phasebar" aria-hidden="true" style={{ visibility: before ? "hidden" : undefined }}>
               {([["drying", "--p1"], ["maillard", "--p2"], ["development", "--p3"]] as const).map(([key, color]) =>
                 ph[key] ? <span key={key} style={{ flex: `${ph[key]} 1 0`, background: `var(${color})` }} /> : null,
               )}

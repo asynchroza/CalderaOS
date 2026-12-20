@@ -1,4 +1,4 @@
-// The right-hand column of Profiles & automations. Every change is saved straight away.
+// The right-hand column of the Automations tab. Every change is saved straight away.
 import { useState } from "react";
 import type { Action } from "../ipc/bindings/Action";
 import type { Channel } from "../ipc/bindings/Channel";

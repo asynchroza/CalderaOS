@@ -6,7 +6,7 @@ import * as api from "../ipc/api";
 import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import { RoastChart } from "../components/RoastChart";
-import { Dialog, TopBar } from "../components/ui";
+import { Dialog } from "../components/ui";
 import { EVENTS, batchNumber, clock, longDate, loss, percent, shortDate, temp, timeOfDay } from "../lib/format";
 import { attempt, send, useStore } from "../store";
 
@@ -67,18 +67,16 @@ export function History() {
 
   return (
     <div className="page">
-      <TopBar>
-        <label style={{ width: 280, maxWidth: "100%" }}>
-          <span className="sr-only">Search roasts</span>
-          <input type="search" className="input" style={{ borderRadius: 999, background: "var(--s1)" }} placeholder="Search coffee, profile, notes" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-      </TopBar>
-
       <div className="cols">
         <main className="card hist-list">
-          <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "8px 10px 10px" }}>
+          <div className="hist-head">
             <h1 className="h2" style={{ fontSize: 22 }}>History</h1>
             <span className="small muted">{library.roasts.length} {library.roasts.length === 1 ? "roast" : "roasts"} · stored on this computer</span>
+            <span className="grow" />
+            <label className="search">
+              <span className="sr-only">Search roasts</span>
+              <input type="search" className="input" placeholder="Search coffee, profile, notes" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
           </div>
           {rows.length === 0 ? (
             <div className="muted" style={{ padding: 24, textAlign: "center" }}>{library.roasts.length ? "No roasts match." : "Saved roasts appear here."}</div>

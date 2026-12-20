@@ -50,3 +50,9 @@ export const timeOfDay = (iso: string) => iso.slice(11, 16);
 export const loss = (green: number, roasted: number | null) =>
   roasted && green > 0 ? `${(((green - roasted) / green) * 100).toFixed(1)}%` : "—";
 export const percent = (ratio: number | null) => (ratio == null ? "—" : `${(ratio * 100).toFixed(1)}%`);
+
+/** The part of the roast we are in, from what has been marked. */
+export function roastStage(events: readonly { type: string }[]): "Drying" | "Maillard" | "Development" {
+  const has = (kind: string) => events.some((e) => e.type === kind);
+  return has("fc_start") ? "Development" : has("dry_end") ? "Maillard" : "Drying";
+}

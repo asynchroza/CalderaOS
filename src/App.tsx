@@ -1,12 +1,9 @@
 import { useEffect } from "react";
-import { HashRouter, Navigate, Route, Routes } from "react-router";
+import { HashRouter } from "react-router";
+import { Shell } from "./components/Shell";
 import { Toasts } from "./components/ui";
 import { useTheme } from "./lib/theme";
-import { Automations } from "./screens/Automations";
-import { History } from "./screens/History";
 import { Onboarding } from "./screens/Onboarding";
-import { Roast } from "./screens/Roast";
-import { Settings } from "./screens/Settings";
 import { connectStore, useStore } from "./store";
 
 function Main() {
@@ -14,13 +11,7 @@ function Main() {
   useTheme(theme);
   return (
     <HashRouter>
-      <Routes>
-        <Route path="/" element={<Roast />} />
-        <Route path="/automations" element={<Automations />} />
-        <Route path="/history" element={<History />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Shell />
     </HashRouter>
   );
 }

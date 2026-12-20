@@ -106,7 +106,7 @@ describe("Settings", () => {
   });
 });
 
-describe("Profiles & automations", () => {
+describe("Automations", () => {
   it("shows safety rules as always on, with no way to delete them", () => {
     arrange();
     show(<Automations />);

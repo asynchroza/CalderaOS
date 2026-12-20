@@ -7,7 +7,7 @@ import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import type { RoastSummary } from "../ipc/bindings/RoastSummary";
 import type { Rule } from "../ipc/bindings/Rule";
 import { RoastChart } from "../components/RoastChart";
-import { Dialog, Switch, TopBar } from "../components/ui";
+import { Dialog, Switch } from "../components/ui";
 import { describeRule } from "../lib/describe";
 import { batchNumber, clock, shortDate } from "../lib/format";
 import { attempt, useStore } from "../store";
@@ -115,7 +115,6 @@ export function Automations() {
 
   return (
     <div className="page">
-      <TopBar />
       <div className="cols">
         <aside className="card sets" aria-label="Rule sets">
           {sets.map((s, i) => (

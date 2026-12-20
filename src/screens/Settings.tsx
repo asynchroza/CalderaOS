@@ -10,9 +10,10 @@ import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { BluetoothFinder } from "../components/BluetoothFinder";
 import { MachineProblems } from "../components/MachineProblems";
 import { VoiceSettings } from "../components/VoiceSettings";
-import { Confirm, ControlRow, GramStepper, Segmented, Switch, TopBar } from "../components/ui";
+import { Confirm, ControlRow, GramStepper, Segmented, Switch } from "../components/ui";
 import { CHANNELS, controlNumber, controlText, controlUnit, isSwitch } from "../lib/format";
 import { REPOSITORY } from "../lib/links";
+import { useViewActive } from "../lib/view";
 import { attempt, send, useStore } from "../store";
 
 function QuickButtons({ buttons, unit, onSave }: { buttons: QuickButton[]; unit: TempUnit; onSave: (b: QuickButton[]) => void }) {
@@ -69,6 +70,11 @@ export function Settings() {
   const [finding, setFinding] = useState(false);
   // Searching the air can disturb a Bluetooth link, so not during a roast.
   const idle = state.session.phase === "idle";
+  const active = useViewActive();
+  // Nor should a search go on once nobody is looking at it.
+  useEffect(() => {
+    if (!active) setFinding(false);
+  }, [active]);
   const s = library.settings;
   const machine = library.machines.find((m) => m.id === s.machine?.id);
   const update = (change: Partial<SettingsData>) => void attempt(api.saveSettings({ ...s, ...change }));
@@ -77,7 +83,6 @@ export function Settings() {
 
   return (
     <div className="page">
-      <TopBar />
       <div className="settings">
         <h1 className="h1" style={{ fontSize: 36 }}>Settings</h1>
 
