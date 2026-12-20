@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/caldera-core", "crates/caldera-machine", "crates/connectors/kaleido", "crates/caldera-store", "crates/caldera-app", "crates/caldera-bluetooth", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license-file = "LICENSE"
+
+[workspace.dependencies]
+caldera-bluetooth = { path = "crates/caldera-bluetooth" }
+caldera-app = { path = "crates/caldera-app" }
+caldera-store = { path = "crates/caldera-store" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+caldera-core = { path = "crates/caldera-core" }
+caldera-machine = { path = "crates/caldera-machine" }
+caldera-kaleido = { path = "crates/connectors/kaleido" }
+serialport = { version = "4", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }

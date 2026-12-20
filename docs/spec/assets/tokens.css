@@ -1,0 +1,114 @@
+/* CalderaOS design tokens + shared components (MVP).
+   Two themes: .theme-dark (default) and .theme-light on <html>.
+   Font: Inter (bundle it locally in the real app; the app is offline). */
+
+:root, .theme-dark {
+  --bg: #0B0B0D;        /* page */
+  --s1: #17171A;        /* card / control surface */
+  --s2: #232327;        /* nested surface, dividers, off tracks */
+  --tx: #FFFFFF;        /* primary text */
+  --mu: #8E8E93;        /* secondary text (≥4.5:1 on --s1) */
+  --cta: #FFFFFF;       /* primary action fill */
+  --oncta: #0B0B0D;     /* text on primary action */
+  --on: #34C759;        /* connected / switch on / success */
+  --warm: #FFB547;      /* preheating / attention */
+  --danger: #FF6B5B;    /* safety alerts */
+  --bt: #FFFFFF;        /* bean temperature curve */
+  --et: #4F8CFF;        /* air (environment) temperature curve */
+  --ror: #B98AFF;       /* rate of rise curve */
+  --grid: #222226;      /* chart grid */
+  --p1: #3DD9B3;        /* phase: drying */
+  --p2: #FFB547;        /* phase: maillard */
+  --p3: #FF6B5B;        /* phase: development */
+  --shadow: 0 20px 60px rgba(0,0,0,.45);
+}
+.theme-light {
+  --bg: #F2F2F5; --s1: #FFFFFF; --s2: #EBEBEF; --tx: #0B0B0D; --mu: #6B6B70;
+  --cta: #0B0B0D; --oncta: #FFFFFF; --on: #1E9E46; --warm: #B86E00; --danger: #D63A2C;
+  --bt: #0B0B0D; --et: #1F66E5; --ror: #7B3FE0; --grid: #EFEFF2;
+  --p1: #13A884; --p2: #D98A0B; --p3: #E0473A;
+  --shadow: 0 20px 60px rgba(0,0,0,.18);
+}
+
+/* Spacing scale: 4 8 12 16 20 24 32 48. Radii: 10 (inner), 14 (controls), 20–22 (cards), 999 (pills). */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--tx);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+}
+button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+button { cursor: pointer; border: none; background: none; }
+button:disabled { cursor: not-allowed; }
+a { color: var(--tx); }
+:focus-visible { outline: 2px solid var(--et); outline-offset: 2px; }
+
+/* Text */
+.h-display { font-size: 52px; font-weight: 700; letter-spacing: -0.04em; line-height: 1.05; margin: 0; }
+.h1 { font-size: 44px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; margin: 0; }
+.h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+.h3 { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+.metric { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; }
+.muted { color: var(--mu); }
+.small { font-size: 13px; }
+.xs { font-size: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Surfaces */
+.card { background: var(--s1); border-radius: 22px; }
+.card-sm { background: var(--s1); border-radius: 16px; }
+.divider { height: 1px; background: var(--s2); }
+
+/* Buttons */
+.btn-cta { height: 64px; border-radius: 999px; background: var(--cta); color: var(--oncta); font-size: 18px; font-weight: 700; letter-spacing: -0.01em; padding: 0 28px; }
+.btn { height: 48px; border-radius: 999px; background: var(--s1); color: var(--tx); font-size: 15px; font-weight: 600; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn-ghost { height: 48px; border-radius: 999px; color: var(--mu); font-size: 15px; font-weight: 500; padding: 0 16px; }
+.btn-icon { width: 40px; height: 40px; border-radius: 50%; background: var(--s1); display: inline-flex; align-items: center; justify-content: center; color: var(--tx); text-decoration: none; }
+.chip { height: 30px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; background: var(--s2); color: var(--tx); }
+.chip[aria-pressed="false"] { background: transparent; color: var(--mu); }
+.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--s2); color: var(--mu); font-size: 12px; font-weight: 600; }
+.badge-soon { background: transparent; box-shadow: inset 0 0 0 1px var(--s2); }
+
+/* Control row: label | value+unit | − | +   (all rows align in columns) */
+.ctl { height: 56px; display: grid; grid-template-columns: 1fr auto 44px 44px; align-items: center; background: var(--s1); border-radius: 14px; padding: 0 6px 0 16px; }
+.ctl .lbl { font-size: 14px; color: var(--mu); font-weight: 500; }
+.ctl .val { display: flex; align-items: baseline; padding-right: 8px; }
+.ctl .num { min-width: 48px; text-align: right; font-size: 20px; font-weight: 600; }
+.ctl .unit { width: 20px; font-size: 15px; font-weight: 500; color: var(--mu); padding-left: 2px; }
+.ctl button { height: 44px; border-radius: 10px; color: var(--mu); font-size: 20px; }
+.ctl button:hover { background: var(--s2); color: var(--tx); }
+.ctl.nested { background: var(--s2); }
+.num-input { width: 64px; text-align: right; font-size: 20px; font-weight: 600; background: transparent; border: none; outline: none; }
+
+/* Segmented control */
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--s2); }
+.seg button { height: 36px; padding: 0 16px; border-radius: 999px; color: var(--mu); font-size: 14px; font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--s1); color: var(--tx); }
+
+/* Switch */
+.switch { width: 48px; height: 28px; border-radius: 14px; background: var(--s2); position: relative; flex: none; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
+.switch[aria-checked="true"] { background: var(--on); }
+.switch[aria-checked="true"]::after { left: 23px; }
+
+/* Selectable card */
+.pick { text-align: left; padding: 18px; border-radius: 20px; background: var(--s1); color: var(--tx); }
+.pick[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--tx); }
+.pick:disabled { opacity: .55; }
+
+/* Popover sheet */
+.sheet { position: absolute; z-index: 20; background: var(--s1); border-radius: 22px; padding: 18px; box-shadow: var(--shadow); }
+[hidden] { display: none !important; }
+
+/* Field */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+.field input[type=text], .field select { height: 44px; padding: 0 14px; border-radius: 12px; border: none; background: var(--s2); color: var(--tx); font-size: 15px; font-weight: 500; }
+
+/* Prototype-only toolbar (not part of the product) */
+.proto-bar { position: fixed; right: 12px; bottom: 12px; z-index: 100; display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 999px; background: #FFE066; color: #111; font-size: 12px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+.proto-bar button { height: 28px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.08); color: #111; font-size: 12px; font-weight: 600; }
+.proto-bar button[aria-pressed="true"] { background: #111; color: #FFE066; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -1,0 +1,13 @@
+[package]
+name = "caldera-kaleido"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dev-dependencies]
+caldera-bluetooth.workspace = true
+
+[dependencies]
+caldera-core.workspace = true
+caldera-machine.workspace = true
+serialport.workspace = true

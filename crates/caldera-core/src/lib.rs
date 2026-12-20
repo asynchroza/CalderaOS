@@ -1,0 +1,9 @@
+//! Pure roast logic: no I/O, and time is always passed in by the caller.
+
+pub mod maths;
+pub mod model;
+pub mod quick;
+pub mod rules;
+pub mod session;
+pub mod settings;
+pub mod tracker;

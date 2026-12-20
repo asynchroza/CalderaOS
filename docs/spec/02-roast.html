@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en" class="theme-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CalderaOS – Roast</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<!--
+  SCREEN: Roast (the home screen). See SPEC.md → "02 Roast screen".
+  One screen, four states: idle → preheating → roasting → cooling (after Drop) → idle.
+  The yellow bar at the bottom is prototype-only: it simulates the roaster.
+-->
+<style>
+  .page { min-height: 100vh; padding: 12px 20px 64px; display: flex; flex-direction: column; gap: 12px; position: relative; }
+  .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 44px; }
+  .brand { font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
+  .pill-status { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--s1); font-size: 13px; font-weight: 500; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .hero { display: flex; align-items: flex-end; gap: 16px 40px; flex-wrap: wrap; }
+  .metrics { display: flex; gap: 32px; padding-bottom: 4px; }
+  .mlabel { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mu); }
+  .body { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+  .left { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .right { flex: 1 1 280px; max-width: 320px; display: flex; flex-direction: column; gap: 8px; }
+  .chart-card { padding: 16px 18px 10px; display: flex; flex-direction: column; gap: 10px; position: relative; }
+  .phasebar { display: flex; gap: 3px; height: 6px; }
+  .phasebar span { border-radius: 3px; }
+  .overlay { position: absolute; left: 0; right: 0; top: 70px; text-align: center; pointer-events: none; }
+  .row { display: flex; gap: 8px; }
+  .setup-row { display: grid; grid-template-columns: 1fr auto 44px 44px; align-items: center; padding: 4px 6px 4px 14px; min-height: 60px; }
+  .setup-row button.step { height: 44px; border-radius: 10px; color: var(--mu); font-size: 20px; }
+  .link-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; text-align: left; }
+  .k { display: block; font-size: 12px; color: var(--mu); }
+  .v { display: block; font-size: 15px; font-weight: 600; }
+  .v-input { font-size: 15px; font-weight: 600; background: transparent; border: none; outline: none; width: 100%; padding: 0; }
+  .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .toast div { padding: 10px 16px; border-radius: 999px; background: var(--s1); box-shadow: var(--shadow); font-size: 13px; font-weight: 600; }
+  .toast .danger { background: var(--danger); color: #fff; }
+  .rule { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+  textarea { width: 100%; min-height: 72px; border: none; border-radius: 12px; background: var(--s2); color: var(--tx); padding: 10px 12px; font: inherit; resize: vertical; }
+  kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; border-radius: 5px; box-shadow: inset 0 0 0 1px currentColor; opacity: .7; margin-left: 8px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="top">
+    <span class="brand">CalderaOS</span>
+    <span class="pill-status"><span class="dot" style="background: var(--on)"></span>Kaleido M2 Lite</span>
+    <span class="small muted" id="batchInfo">Ethiopia Guji natural · 150 g · #049</span>
+    <span style="flex: 1"></span>
+    <button class="btn" style="height: 40px; font-size: 13px; padding: 0 14px" id="autoBtn" aria-expanded="false">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+      Automations <span class="badge" id="autoCount">5/6</span>
+    </button>
+    <a class="btn-icon" href="04-history.html" aria-label="History"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></a>
+    <a class="btn-icon" href="05-settings.html" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></a>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="small" style="display: flex; align-items: center; gap: 6px; font-weight: 600" id="statusLine"><span class="dot" id="statusDot"></span><span id="statusText"></span></div>
+      <div class="h-display" id="title">Idle</div>
+    </div>
+    <div class="metrics">
+      <div><div class="mlabel"><span class="dot" style="width: 8px; height: 8px; background: var(--bt)"></span>Bean</div><div class="metric" id="mBean">24.6°</div></div>
+      <div><div class="mlabel"><span class="dot" style="width: 8px; height: 8px; background: var(--et)"></span>Air</div><div class="metric" id="mAir">25.1°</div></div>
+      <div id="rorBox" hidden><div class="mlabel"><span class="dot" style="width: 8px; height: 8px; background: var(--ror)"></span>RoR</div><div class="metric"><span id="mRor">0.0</span><span class="muted" style="font-size: 15px; font-weight: 500"> °/min</span></div></div>
+    </div>
+  </section>
+
+  <div class="body">
+    <div class="left">
+      <section class="card chart-card" aria-label="Roast graph">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px">
+          <div class="small" id="phaseText" style="display: flex; gap: 18px"></div>
+          <span style="flex: 1"></span>
+          <div class="row" style="gap: 4px" id="seriesChips">
+            <button class="chip" aria-pressed="true" data-series="bt"><span style="width: 10px; height: 3px; border-radius: 2px; background: var(--bt)"></span>Bean</button>
+            <button class="chip" aria-pressed="true" data-series="et"><span style="width: 10px; height: 3px; border-radius: 2px; background: var(--et)"></span>Air</button>
+            <button class="chip" aria-pressed="true" data-series="ror"><span style="width: 10px; height: 3px; border-radius: 2px; background: var(--ror)"></span>RoR</button>
+            <button class="chip" aria-pressed="true" data-series="ref"><span style="width: 10px; height: 3px; border-radius: 2px; background: var(--mu)"></span>Reference</button>
+          </div>
+        </div>
+        <div class="phasebar" id="phaseBar"></div>
+        <svg id="chart" style="width: 100%; height: auto; display: block" role="img" aria-label="Roast curves"></svg>
+        <div class="overlay" id="overlay">
+          <div style="font-size: 17px; font-weight: 600">The graph starts when you press Charge</div>
+          <div class="small muted" style="margin-top: 4px">Press Space or tap Charge as the beans go in</div>
+        </div>
+      </section>
+
+      <section class="row" style="flex-wrap: wrap; align-items: center" id="belowChart" aria-label="Quick buttons"></section>
+    </div>
+
+    <aside class="right" id="right"></aside>
+  </div>
+
+  <div class="sheet" id="autoSheet" hidden style="top: 64px; right: 20px; width: 380px">
+    <div style="display: flex; align-items: center; margin-bottom: 6px"><span class="h3">Automations</span><span style="flex: 1"></span><a href="03-automations.html" class="small muted" style="text-decoration: none">Edit rules</a></div>
+    <div class="xs muted" style="margin-bottom: 4px" id="autoScope"></div>
+    <div id="autoList"></div>
+  </div>
+
+  <div class="sheet" id="profileSheet" hidden style="top: 220px; right: 352px; width: 380px">
+    <div style="display: flex; align-items: center; margin-bottom: 8px"><span class="h3">Profile</span><span style="flex: 1"></span><a href="03-automations.html" class="small muted" style="text-decoration: none">Manage</a></div>
+    <div id="profileList"></div>
+  </div>
+
+  <div class="sheet" id="preheatSheet" hidden style="top: 160px; right: 352px; width: 380px; display: flex; flex-direction: column; gap: 6px">
+    <div class="h3">Preheat</div>
+    <div class="small muted" style="margin-bottom: 6px">Applied when you press Preheat. Saved for this machine.</div>
+    <div id="preheatRows" style="display: flex; flex-direction: column; gap: 6px"></div>
+    <div style="display: flex; align-items: center; gap: 12px; padding-top: 10px">
+      <span style="flex: 1"><span class="v" style="font-size: 14px">Tell me when it's ready</span><span class="k" style="font-size: 13px">Bean temperature steady for 1 min</span></span>
+      <button class="switch" role="switch" aria-checked="true" aria-label="Tell me when preheat is ready"></button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" aria-live="polite"></div>
+</div>
+
+<div class="proto-bar" role="toolbar" aria-label="Prototype controls">
+  Prototype ·
+  <span>Speed</span>
+  <button data-speed="1">1×</button><button data-speed="10" aria-pressed="true">10×</button><button data-speed="30">30×</button>
+  <button id="protoReset">Reset</button>
+  <button data-theme-toggle>Theme</button>
+  <button id="protoNoQuick">Quick buttons: on</button>
+</div>
+
+<script src="assets/mock-data.js"></script>
+<script src="assets/rules.js"></script>
+<script src="assets/chart.js"></script>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var C = window.CalderaChart, M = window.CALDERA_MOCK, $ = function (id) { return document.getElementById(id); };
+  var CH = [["heat", "Heat", "%", 0, 100], ["air", "Air", "%", 0, 100], ["drum", "Drum", "%", 0, 100], ["target", "Target", "°", 100, 250]];
+  var EV_LABEL = { dry_end: "Dry end", fc_start: "First crack", sc_start: "Second crack", drop: "Drop" };
+  var NEXT = { charge: "dry_end", tp: "dry_end", dry_end: "fc_start", fc_start: "sc_start", sc_start: "drop" };
+
+  var S; // app state
+  function reset() {
+    S = {
+      phase: "idle",                 // idle | preheating | roasting | cooling
+      speed: S ? S.speed : 10, t: 0, samples: [], events: [], fired: {},
+      ctl: { heat: 0, air: 0, drum: 0, target: 200 },
+      preheat: { heat: 100, air: 30, drum: 60, target: 200 }, preheatT: 0,
+      profileId: "p_guji_light", coffee: "Ethiopia Guji natural", green: 150, roasted: "",
+      show: { bt: true, et: true, ror: true, ref: true },
+      quick: S ? S.quick : true,
+      ambient: { bt: 24.6, et: 25.1 }, coolT: 0
+    };
+    render();
+  }
+
+  /* ---------- automation engine (reference behaviour; SPEC.md → Automation engine) ---------- */
+  function activeRules() {
+    return CALDERA_RULES.filter(function (r) { return r.enabled && (r.set === "safety" || r.set === "always" || r.set === S.profileId); });
+  }
+  function evalRules(cause) {
+    var now = S.samples[S.samples.length - 1]; if (!now) return;
+    var evT = {}; S.events.forEach(function (e) { evT[e.type] = e.t; });
+    activeRules().forEach(function (r) {
+      var tr = r.trigger, hit = false;
+      if (tr.type === "event") hit = cause && cause.type === tr.event;
+      else if (tr.type === "temp") { var v = now[tr.probe]; hit = (tr.probe !== "bt" || evT.tp != null) && (tr.op === ">=" ? v >= tr.value : v <= tr.value); }   /* bean rules arm after TP */
+      else if (tr.type === "time") hit = evT[tr.after] != null && S.t - evT[tr.after] >= tr.seconds;
+      if (r.repeat === "while") {
+        var armed = S.fired[r.id] !== true;
+        if (hit && armed) { apply(r); S.fired[r.id] = true; }
+        else if (!hit && S.fired[r.id] && now[tr.probe] < tr.value - (r.hysteresis || 0)) S.fired[r.id] = false;
+        return;
+      }
+      if (hit && !S.fired[r.id]) { S.fired[r.id] = S.t; apply(r); }
+    });
+  }
+  function apply(r) {
+    r.actions.forEach(function (a) {
+      if (a.type === "set") S.ctl[a.channel] = a.value;
+      if (a.type === "alert") toast(a.message, a.level);
+    });
+    var d = describeRule(r); if (!r.actions.some(function (a) { return a.type === "alert"; })) toast("Automation · " + d.when + " → " + d.then);
+  }
+  function toast(msg, level) {
+    var n = document.createElement("div"); n.textContent = msg; if (level === "danger") n.className = "danger";
+    $("toast").appendChild(n); setTimeout(function () { n.remove(); }, 3500);
+  }
+
+  /* ---------- actions ---------- */
+  function mark(type, auto) {
+    var s = S.samples[S.samples.length - 1];
+    S.events.push({ type: type, t: Math.round(S.t), bt: s ? s.bt : null, auto: !!auto });
+    evalRules({ type: type });
+  }
+  function charge() {
+    S.phase = "roasting"; S.t = 0; S.samples = [M.liveFeed[0]]; S.events = []; S.fired = {};
+    mark("charge"); render();
+  }
+  function nextStage() {
+    if (S.phase === "idle" || S.phase === "preheating") return charge();
+    if (S.phase !== "roasting") return;
+    var n = NEXT[lastManual()]; if (n === "drop") return drop();
+    mark(n); render();
+  }
+  function lastManual() { var m = S.events.filter(function (e) { return e.type !== "tp"; }); return m.length ? m[m.length - 1].type : "charge"; }
+  function drop() { if (S.phase !== "roasting") return; mark("drop"); S.phase = "cooling"; S.coolT = 0; render(); }
+  function undo() {
+    var i; for (i = S.events.length - 1; i >= 0; i--) if (!S.events[i].auto && S.events[i].type !== "charge") break;
+    if (i >= 0) { S.events.splice(i, 1); render(); }
+  }
+  function togglePreheat() {
+    if (S.phase === "preheating") { S.phase = "idle"; S.ctl.heat = 0; S.ctl.air = 0; S.ctl.drum = 0; }
+    else { S.phase = "preheating"; S.preheatT = 0; Object.assign(S.ctl, S.preheat); }
+    render();
+  }
+  function save() { toast("Roast #049 saved"); reset(); }
+
+  /* ---------- simulation tick (prototype only) ---------- */
+  setInterval(function () {
+    var dt = 0.1 * S.speed;
+    if (S.phase === "preheating") {
+      S.preheatT += dt;
+      var k = 1 - Math.exp(-S.preheatT / 70);
+      S.ambient.bt = 24.6 + (S.preheat.target - 24.6) * k; S.ambient.et = 25.1 + (S.preheat.target + 20 - 25.1) * k;
+      if (k > 0.97 && !S.readyToasted) { S.readyToasted = true; toast("Preheat ready · " + S.preheat.target + "°"); }
+      renderLive();
+    } else if (S.phase === "roasting") {
+      S.t += dt;
+      var i = Math.min(M.liveFeed.length - 1, Math.floor(S.t));
+      S.samples = M.liveFeed.slice(0, i + 1).map(function (s) { return Object.assign({}, s, { heat: S.ctl.heat, air: S.ctl.air, drum: S.ctl.drum, target: S.ctl.target }); });
+      if (!S.events.some(function (e) { return e.type === "tp"; })) {
+        var tp = C.detectTP(S.samples);
+        if (tp) { S.events.push({ type: "tp", t: tp.t, bt: tp.bt, auto: true }); evalRules({ type: "tp" }); toast("Turning point marked · " + C.fmt(tp.t) + " · " + tp.bt.toFixed(1) + "°"); }
+      }
+      evalRules(null); renderLive();
+    } else if (S.phase === "cooling") {
+      S.coolT += dt; var last = M.liveFeed[Math.floor(S.t)] || M.liveFeed[M.liveFeed.length - 1];
+      S.ambient.bt = Math.max(30, last.bt - S.coolT * 0.9); S.ambient.et = Math.max(30, last.et - S.coolT * 1.4);
+      renderLive();
+    }
+  }, 100);
+
+  /* ---------- rendering ---------- */
+  function setStatus(text, color) { $("statusText").textContent = text; $("statusDot").style.background = color; $("statusLine").style.color = color; }
+  function renderLive() {
+    var s = S.samples[S.samples.length - 1];
+    var bt = S.phase === "roasting" && s ? s.bt : S.ambient.bt, et = S.phase === "roasting" && s ? s.et : S.ambient.et;
+    $("mBean").textContent = bt.toFixed(1) + "°"; $("mAir").textContent = et.toFixed(1) + "°";
+    var tp = S.events.filter(function (e) { return e.type === "tp"; })[0];
+    if (S.phase === "roasting") {
+      $("title").textContent = C.fmt(S.t);
+      var ror = tp ? C.computeRoR(S.samples, { startT: tp.t }) : [];
+      $("mRor").textContent = ror.length ? ror[ror.length - 1].v.toFixed(1) : "—";
+      var ph = C.phases(S.events, S.t), cur = S.events.some(function (e) { return e.type === "fc_start"; }) ? "Development" : S.events.some(function (e) { return e.type === "dry_end"; }) ? "Maillard" : "Drying";
+      setStatus(cur, "var(--mu)");
+      phaseUI(ph);
+    }
+    if (S.phase === "preheating") setStatus("Heating to " + S.preheat.target + "° · " + (S.readyToasted ? "ready" : "about " + Math.max(1, Math.round((1 - Math.min(.97, 1 - Math.exp(-S.preheatT / 70))) * 4)) + " min"), "var(--warm)");
+    if (S.phase === "cooling") { $("title").textContent = "Cooling"; setStatus("Dropped at " + C.fmt(evtT("drop")) + " · cooling " + C.fmt(S.coolT), "var(--et)"); }
+    C.render($("chart"), { samples: S.phase === "idle" || S.phase === "preheating" ? [] : S.samples, events: S.events, reference: S.profileId ? M.reference : null, nowT: S.phase === "roasting" ? S.t : null, show: S.show });
+    if ($("preheatFill")) $("preheatFill").style.width = Math.round(100 * Math.min(1, (1 - Math.exp(-S.preheatT / 70)) / .97)) + "%";
+    renderCtlValues();
+  }
+  function evtT(type) { var e = S.events.filter(function (x) { return x.type === type; })[0]; return e ? e.t : 0; }
+  function phaseUI(ph) {
+    var f = function (v) { return v == null ? "—" : C.fmt(v); }, tot = ph.total || 1;
+    $("phaseText").innerHTML = "<span><span class='muted'>Drying</span> <b>" + f(ph.drying) + "</b></span><span><span class='muted'>Maillard</span> <b>" + f(ph.maillard) + "</b></span><span><span class='muted'>Development</span> <b>" + f(ph.development) + "</b>" + (ph.dtr != null ? " <span class='muted'>DTR " + Math.round(ph.dtr * 100) + "%</span>" : "") + "</span>";
+    var bar = $("phaseBar"); bar.innerHTML = "";
+    [["drying", "--p1"], ["maillard", "--p2"], ["development", "--p3"]].forEach(function (p) {
+      if (!ph[p[0]]) return; var sp = document.createElement("span"); sp.style.flex = ph[p[0]] + " 1 0"; sp.style.background = "var(" + p[1] + ")"; bar.appendChild(sp);
+    });
+    var rest = document.createElement("span"); rest.style.flex = Math.max(30, 600 - tot) + " 1 0"; rest.style.background = "var(--s2)"; bar.appendChild(rest);
+  }
+
+  function ctlRows(prefix, obj) {
+    return CH.map(function (c) {
+      return '<div class="ctl ' + (prefix === "pre" ? "nested" : "") + '" data-stepper data-min="' + c[3] + '" data-max="' + c[4] + '" data-inc="5" data-key="' + prefix + ":" + c[0] + '">' +
+        '<span class="lbl">' + c[1] + '</span><span class="val"><span class="num" id="' + prefix + "_" + c[0] + '">' + obj[c[0]] + '</span><span class="unit">' + c[2] + '</span></span>' +
+        '<button data-step="-1" aria-label="Lower ' + c[1] + '">−</button><button data-step="1" aria-label="Raise ' + c[1] + '">+</button></div>';
+    }).join("");
+  }
+  function renderCtlValues() { CH.forEach(function (c) { var n = $("ctl_" + c[0]); if (n) n.textContent = S.ctl[c[0]]; }); }
+
+  function render() {
+    var pre = S.phase === "idle" || S.phase === "preheating";
+    $("overlay").hidden = !pre;
+    $("rorBox").hidden = S.phase !== "roasting";
+    $("phaseBar").style.visibility = S.phase === "roasting" || S.phase === "cooling" ? "visible" : "hidden";
+    if (pre) { $("title").textContent = S.phase === "idle" ? "Idle" : "Preheating"; $("phaseText").innerHTML = ""; }
+    if (S.phase === "idle") setStatus("Roaster connected, not heating", "var(--mu)");
+
+    var r = "";
+    if (pre) {
+      var on = S.phase === "preheating";
+      r += '<div class="row"><button class="btn" style="flex: 1; height: 52px; position: relative; overflow: hidden" id="preheatBtn" aria-pressed="' + on + '">' +
+        (on ? '<span id="preheatFill" style="position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--warm); opacity: .2"></span>' : '') +
+        '<span style="position: relative">' + (on ? "Stop preheat" : "Preheat") + '</span></button>' +
+        '<button class="btn-icon" style="width: 52px; height: 52px" id="preheatCfg" aria-label="Preheat settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button></div>';
+      r += '<button class="btn-cta" id="cta">Charge<kbd>Space</kbd></button>';
+      r += '<div class="xs muted" style="text-align: center; padding-bottom: 6px">You can charge at any time, preheated or not.</div>';
+      var p = CALDERA_PROFILES.filter(function (x) { return x.id === S.profileId; })[0];
+      r += '<section class="card-sm">' +
+        '<button class="link-row" id="profileBtn" aria-expanded="false"><span style="flex: 1"><span class="k">Profile</span><span class="v">' + (p ? p.name : "No profile") + '</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>' +
+        '<div class="divider" style="margin: 0 14px"></div>' +
+        '<label class="link-row" style="cursor: text"><span style="flex: 1"><span class="k">Coffee</span><input class="v-input" id="coffee" value="' + S.coffee + '" placeholder="Optional"></span></label>' +
+        '<div class="divider" style="margin: 0 14px"></div>' +
+        '<div class="setup-row" data-stepper data-min="10" data-max="2000" data-inc="10" data-key="green"><label><span class="k">Green weight (g)</span><input class="num-input" id="green" inputmode="numeric" value="' + S.green + '" style="text-align: left; font-size: 15px; width: 100%" aria-label="Green weight in grams"></label><span></span>' +
+        '<button class="step" data-step="-1" aria-label="Less green coffee">−</button><button class="step" data-step="1" aria-label="More green coffee">+</button></div></section>';
+      r += '<div style="height: 4px"></div>' + ctlRows("ctl", S.ctl);
+    } else if (S.phase === "roasting") {
+      var n = NEXT[lastManual()];
+      r += '<button class="btn-cta" id="cta">' + EV_LABEL[n] + '<kbd>Space</kbd></button>';
+      r += '<div class="row"><button class="btn" style="flex: 1" id="dropBtn">Drop<kbd>D</kbd></button><button class="btn-ghost" style="flex: 1" id="undoBtn">Undo</button></div>';
+      r += '<div style="height: 8px"></div>' + ctlRows("ctl", S.ctl);
+      r += '<button class="btn" style="height: 52px; border-radius: 14px" id="coolBtn">Cool down</button>';
+    } else {
+      var loss = S.roasted ? (100 * (S.green - S.roasted) / S.green).toFixed(1) + "% loss" : "";
+      r += '<button class="btn-cta" id="saveBtn">Save roast</button>';
+      r += '<section class="card-sm" style="padding: 14px; display: flex; flex-direction: column; gap: 12px">' +
+        '<label class="field">Roasted weight (g)<input type="text" inputmode="numeric" id="roasted" value="' + S.roasted + '" placeholder="Weigh after cooling" style="height: 44px; padding: 0 14px; border-radius: 12px; border: none; background: var(--s2); font-size: 15px"></label>' +
+        '<div class="small muted" id="loss">' + (loss || "Weight loss appears here") + '</div>' +
+        '<label class="field">Notes<textarea placeholder="How did it go?"></textarea></label></section>';
+      r += '<div class="xs muted" style="padding: 4px 4px 0">Cooling: Heat 0% · Air 100% · Drum 100%. You can still change controls below.</div>' + ctlRows("ctl", S.ctl);
+      r += '<button class="btn-ghost" id="discardBtn">Discard roast</button>';
+    }
+    $("right").innerHTML = r;
+
+    var below = "";
+    if (pre) {
+      below = '<span class="small muted" style="margin-right: 4px">Roast again</span>' +
+        ["#048 Guji natural · 9:30", "#046 Colombia Huila · 10:05", "#045 Brazil Cerrado · 11:42"].map(function (x) { return '<button class="btn" style="height: 44px; border-radius: 12px; font-size: 13px">' + x + '</button>'; }).join("");
+    } else if (S.quick) {
+      below = ["H40 T210", "A70", "B40T30"].map(function (x) { return '<button class="btn" style="height: 52px; border-radius: 14px; font-size: 14px" data-quick="' + x + '">' + x + '</button>'; }).join("");
+    }
+    $("belowChart").innerHTML = below; $("belowChart").hidden = !below;
+    renderAutoSheet(); renderLive();
+  }
+
+  function renderAutoSheet() {
+    var rules = CALDERA_RULES.filter(function (r) { return r.set === "safety" || r.set === "always" || r.set === S.profileId; });
+    var on = rules.filter(function (r) { return r.enabled; }).length;
+    $("autoCount").textContent = on + "/" + rules.length;
+    var p = CALDERA_PROFILES.filter(function (x) { return x.id === S.profileId; })[0];
+    $("autoScope").textContent = "Safety + every roast" + (p ? " + " + p.name : "");
+    $("autoList").innerHTML = rules.map(function (r) {
+      var d = describeRule(r), f = S.fired[r.id];
+      var st = r.locked ? "Always on" : !r.enabled ? "Off" : f === true || typeof f === "number" ? "Ran " + (typeof f === "number" ? C.fmt(f) : "") : "Armed";
+      return '<div class="rule"><div style="flex: 1"><div style="font-size: 14px; font-weight: 600">' + d.when + '</div><div class="small muted">' + d.then + '</div></div><span class="xs muted">' + st + '</span>' +
+        (r.locked ? "" : '<button class="switch" role="switch" aria-checked="' + r.enabled + '" data-rule="' + r.id + '" aria-label="Turn rule on or off"></button>') + '</div>';
+    }).join("");
+  }
+
+  function renderProfileSheet() {
+    var items = [{ id: null, name: "No profile", meta: "Free roast, nothing to follow" }].concat(CALDERA_PROFILES);
+    $("profileList").innerHTML = items.map(function (p) {
+      var sel = p.id === S.profileId;
+      return '<button class="link-row" data-profile="' + (p.id || "") + '" aria-pressed="' + sel + '" style="border-radius: 14px; background: ' + (sel ? "var(--s2)" : "transparent") + '"><span style="flex: 1"><span class="v">' + p.name + '</span><span class="k" style="font-size: 13px">' + p.meta + '</span></span>' + (sel ? "✓" : "") + '</button>';
+    }).join("");
+  }
+
+  /* ---------- events ---------- */
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (t.closest("#cta")) nextStage();
+    if (t.closest("#dropBtn")) drop();
+    if (t.closest("#undoBtn")) undo();
+    if (t.closest("#preheatBtn")) togglePreheat();
+    if (t.closest("#saveBtn")) save();
+    if (t.closest("#discardBtn") && window.confirm("Discard this roast? It will not be saved.")) reset();
+    if (t.closest("#coolBtn")) { S.ctl.heat = 0; S.ctl.air = 100; S.ctl.drum = 100; renderCtlValues(); }
+    var q = t.closest("[data-quick]");
+    if (q) { var m, re = /([HBADT])\s*(\d{1,3})/gi, map = { H: "heat", B: "heat", A: "air", D: "drum", T: "target" }; while ((m = re.exec(q.dataset.quick))) S.ctl[map[m[1].toUpperCase()]] = +m[2]; renderCtlValues(); toast(q.dataset.quick + " applied"); }
+    var sc = t.closest("[data-series]"); if (sc) { var k = sc.dataset.series; S.show[k] = !S.show[k]; sc.setAttribute("aria-pressed", S.show[k]); renderLive(); }
+    var tog = function (id, btn) { var sh = $(id); var open = sh.hidden; ["autoSheet", "profileSheet", "preheatSheet"].forEach(function (x) { $(x).hidden = true; }); sh.hidden = !open; if (btn) btn.setAttribute("aria-expanded", open); };
+    if (t.closest("#autoBtn")) tog("autoSheet", $("autoBtn"));
+    if (t.closest("#profileBtn")) { renderProfileSheet(); tog("profileSheet"); }
+    if (t.closest("#preheatCfg")) { $("preheatRows").innerHTML = ctlRows("pre", S.preheat); tog("preheatSheet"); }
+    var pb = t.closest("[data-profile]"); if (pb) { S.profileId = pb.dataset.profile || null; $("profileSheet").hidden = true; render(); }
+    var rs = t.closest("[data-rule]"); if (rs) { var rule = CALDERA_RULES.filter(function (x) { return x.id === rs.dataset.rule; })[0]; rule.enabled = rs.getAttribute("aria-checked") === "true"; setTimeout(renderAutoSheet, 0); }
+    var sp = t.closest("[data-speed]"); if (sp) { S.speed = +sp.dataset.speed; document.querySelectorAll("[data-speed]").forEach(function (b) { b.setAttribute("aria-pressed", b === sp); }); }
+    if (t.closest("#protoReset")) reset();
+    if (t.closest("#protoNoQuick")) { S.quick = !S.quick; t.closest("#protoNoQuick").textContent = "Quick buttons: " + (S.quick ? "on" : "off"); render(); }
+    if (!t.closest(".sheet") && !t.closest("#autoBtn,#profileBtn,#preheatCfg,[data-rule]")) ["autoSheet", "profileSheet", "preheatSheet"].forEach(function (x) { $(x).hidden = true; });
+  });
+  document.addEventListener("change", function (e) {
+    var row = e.target.closest && e.target.closest("[data-key]"); if (!row) return;
+    var key = row.dataset.key, v = e.detail;
+    if (key === "green") S.green = +$("green").value;
+    else { var parts = key.split(":"); (parts[0] === "pre" ? S.preheat : S.ctl)[parts[1]] = v; }
+  });
+  document.addEventListener("input", function (e) {
+    if (e.target.id === "roasted") { S.roasted = e.target.value; $("loss").textContent = S.roasted ? (100 * (S.green - S.roasted) / S.green).toFixed(1) + "% weight loss" : "Weight loss appears here"; }
+    if (e.target.id === "coffee") S.coffee = e.target.value;
+    if (e.target.id === "green") S.green = +e.target.value || S.green;
+  });
+  document.addEventListener("keydown", function (e) {
+    if (/INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.code === "Space") { e.preventDefault(); nextStage(); }
+    if (e.key === "d" || e.key === "D") drop();
+    if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); undo(); }
+  });
+
+  reset();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+// Display only. Everything stored or sent to Rust is °C.
+import type { Channel } from "../ipc/bindings/Channel";
+import type { EventType } from "../ipc/bindings/EventType";
+import type { TempUnit } from "../ipc/bindings/TempUnit";
+
+export const toUnit = (c: number, unit: TempUnit) => (unit === "F" ? (c * 9) / 5 + 32 : c);
+export const fromUnit = (v: number, unit: TempUnit) => (unit === "F" ? ((v - 32) * 5) / 9 : v);
+/** A rate or a difference: no offset. */
+export const rateToUnit = (v: number, unit: TempUnit) => (unit === "F" ? (v * 9) / 5 : v);
+export const rateFromUnit = (v: number, unit: TempUnit) => (unit === "F" ? (v * 5) / 9 : v);
+
+export const temp = (c: number | null | undefined, unit: TempUnit, digits = 1) =>
+  c == null ? "—" : `${toUnit(c, unit).toFixed(digits)}°`;
+
+export function clock(seconds: number) {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export const CHANNELS: Record<Channel, string> = { heat: "Heat", air: "Air", drum: "Drum", target: "Target", cooling: "Cooling fan" };
+
+export const EVENTS: Record<EventType, string> = {
+  charge: "Charge",
+  tp: "Turning point",
+  dry_end: "Dry end",
+  fc_start: "First crack",
+  sc_start: "Second crack",
+  drop: "Drop",
+};
+
+export const controlUnit = (c: Channel) => (c === "target" ? "°" : "%");
+export const controlNumber = (c: Channel, v: number, unit: TempUnit) => Math.round(c === "target" ? toUnit(v, unit) : v);
+/** On or off, rather than a level. */
+export const isSwitch = (c: Channel) => c === "cooling";
+export const controlText = (c: Channel, v: number, unit: TempUnit) =>
+  isSwitch(c) ? (v > 0 ? "on" : "off") : `${controlNumber(c, v, unit)}${controlUnit(c)}`;
+
+export const batchNumber = (n: number) => `#${String(n).padStart(3, "0")}`;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// Read straight from the stored text so a roast keeps the local time it happened at.
+export function shortDate(iso: string) {
+  const [, month, day] = iso.slice(0, 10).split("-").map(Number);
+  return `${day} ${MONTHS[month - 1] ?? ""}`;
+}
+export const longDate = (iso: string) => `${shortDate(iso)} ${iso.slice(0, 4)}`;
+export const timeOfDay = (iso: string) => iso.slice(11, 16);
+
+export const loss = (green: number, roasted: number | null) =>
+  roasted && green > 0 ? `${(((green - roasted) / green) * 100).toFixed(1)}%` : "—";
+export const percent = (ratio: number | null) => (ratio == null ? "—" : `${(ratio * 100).toFixed(1)}%`);

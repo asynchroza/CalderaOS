@@ -1,0 +1,12 @@
+[package]
+name = "caldera-machine"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+caldera-bluetooth.workspace = true
+caldera-core.workspace = true
+serde.workspace = true
+serialport.workspace = true
+ts-rs.workspace = true

@@ -1,0 +1,214 @@
+//! The whole roast flow through the real threads, against the simulated roaster.
+
+use caldera_app::*;
+use caldera_core::model::{Channel, EventType, LinkKind};
+use caldera_core::rules::{Action, Repeat, Rule, Trigger};
+use caldera_core::session::{Notice, Phase};
+use caldera_core::settings::{MachineConfig, Settings};
+use caldera_kaleido::M2_LITE;
+use caldera_machine::ConnectionState;
+use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
+
+fn start(dir: &std::path::Path) -> (AppHandle, Receiver<AppEvent>) {
+    let (tx, rx) = channel();
+    let config = Config { data_dir: dir.to_path_buf(), simulate: Some(100.0) };
+    let app = AppHandle::start(
+        config,
+        Box::new(move |e| {
+            let _ = tx.send(e);
+        }),
+    )
+    .unwrap();
+    (app, rx)
+}
+
+fn wait(app: &AppHandle, what: &str, mut until: impl FnMut(&AppState) -> bool) -> AppState {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let state = app.call(|a| a.snapshot().state).unwrap();
+        if until(&state) {
+            return state;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}: {:?}", state.session);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn send(app: &AppHandle, intent: Intent) {
+    app.call(move |a| a.dispatch(intent)).unwrap().unwrap();
+}
+
+fn connect(app: &AppHandle) {
+    let machine = MachineConfig { id: M2_LITE.into(), link: LinkKind::Usb, port: None };
+    let settings = Settings { machine: Some(machine), ..Settings::default() };
+    app.call(move |a| a.save_settings(settings)).unwrap().unwrap();
+    wait(app, "connection", |s| s.connection == ConnectionState::Connected && s.session.bt.is_some());
+}
+
+#[test]
+fn preheat_charge_mark_drop_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, events) = start(dir.path());
+    connect(&app);
+
+    send(&app, Intent::TogglePreheat);
+    wait(&app, "heat on", |s| s.session.phase == Phase::Preheating && s.session.controls.heat == 100.0);
+    send(&app, Intent::TogglePreheat);
+    wait(&app, "heat off", |s| s.session.phase == Phase::Idle && s.session.controls.heat == 0.0);
+    send(&app, Intent::TogglePreheat);
+    wait(&app, "a hot drum", |s| s.session.bt.is_some_and(|bt| bt > 190.0));
+
+    send(&app, Intent::NextStage);
+    let tp = wait(&app, "turning point", |s| s.session.events.iter().any(|e| e.kind == EventType::Tp));
+    assert!(tp.session.t >= 68.0);
+    send(&app, Intent::SetControl { channel: Channel::Heat, value: 65.0 });
+    send(&app, Intent::NextStage);
+    send(&app, Intent::NextStage);
+    wait(&app, "rate of rise", |s| !s.ror.is_empty());
+    send(&app, Intent::Drop);
+    wait(&app, "cooling rule", |s| s.session.phase == Phase::Cooling && s.session.controls.air == 100.0);
+    send(&app, Intent::SetRoastedWeight { grams: Some(130.0) });
+    send(&app, Intent::Save);
+    wait(&app, "idle", |s| s.session.phase == Phase::Idle && s.batch == 2);
+
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    assert_eq!(library.roasts.len(), 1);
+    assert_eq!(library.roasts[0].loss_pct, Some(13.3));
+    let id = library.roasts[0].id.clone();
+    let detail = app.call(move |a| a.roast_detail(&id)).unwrap().unwrap();
+    assert!(detail.roast.samples.len() > 50);
+    assert!(detail.roast.automations_run.iter().any(|r| r.rule_id == "g_drop_cool"));
+    assert!(events.try_iter().any(|e| matches!(e, AppEvent::Notice(Notice::Saved { batch: 1 }))));
+    assert!(app.call(|a| a.snapshot().state.recovery).unwrap().is_none());
+
+    // Saving ends the roast, not the connection: the next one starts on the same link.
+    let state = app.call(|a| a.snapshot().state).unwrap();
+    assert_eq!(state.connection, ConnectionState::Connected);
+    send(&app, Intent::SetControl { channel: Channel::Drum, value: 35.0 });
+    wait(&app, "a control change after saving", |s| {
+        s.connection == ConnectionState::Connected && s.session.controls.drum == 35.0
+    });
+}
+
+#[test]
+fn an_interrupted_roast_is_offered_again() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (app, _events) = start(dir.path());
+        connect(&app);
+        send(&app, Intent::Charge);
+        wait(&app, "some samples", |s| s.session.t > 30.0);
+    }
+    let (app, _events) = start(dir.path());
+    let state = app.call(|a| a.snapshot().state).unwrap();
+    assert!(state.recovery.is_some());
+    send(&app, Intent::Recover { accept: true });
+    send(&app, Intent::Save);
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    assert_eq!(library.roasts.len(), 1);
+    assert!(library.roasts[0].total_s >= 0.0);
+}
+
+#[test]
+fn safety_rules_cannot_be_deleted_or_turned_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _events) = start(dir.path());
+    assert!(app.call(|a| a.save_rules("safety", vec![])).unwrap().is_err());
+    let mut rules = app.call(|a| a.snapshot().library.rules).unwrap();
+    rules.retain(|r| r.set == "safety");
+    rules[0].enabled = false;
+    app.call(move |a| a.save_rules("safety", rules)).unwrap().unwrap();
+    let rules = app.call(|a| a.snapshot().library.rules).unwrap();
+    assert!(rules.iter().any(|r| r.set == "safety" && r.enabled && r.locked));
+}
+
+fn rule(id: &str, trigger: Trigger, set: &[(Channel, f64)]) -> Rule {
+    Rule {
+        id: id.into(),
+        set: "always".into(),
+        name: id.into(),
+        enabled: true,
+        locked: false,
+        trigger,
+        actions: set.iter().map(|&(channel, value)| Action::Set { channel, value }).collect(),
+        repeat: Repeat::Once,
+        hysteresis: None,
+    }
+}
+
+fn status(state: &AppState, id: &str) -> caldera_core::session::RuleState {
+    state.session.rules.iter().find(|r| r.rule.id == id).expect("listed").status
+}
+
+#[test]
+fn automations_reach_the_roaster_and_survive_a_restart() {
+    use caldera_core::session::RuleState;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, events) = start(dir.path());
+    connect(&app);
+
+    let at = |event| Trigger::Event { event };
+    let mut rules = vec![
+        rule("start", at(EventType::Charge), &[(Channel::Target, 240.0), (Channel::Heat, 70.0), (Channel::Air, 35.0)]),
+        rule("later", Trigger::Time { after: EventType::Charge, seconds: 60.0 }, &[(Channel::Drum, 75.0)]),
+        rule("dry", at(EventType::DryEnd), &[(Channel::Heat, 55.0)]),
+    ];
+    rules.extend(caldera_core::rules::default_always_rules());
+    app.call(move |a| a.save_rules("always", rules)).unwrap().unwrap();
+
+    send(&app, Intent::Charge);
+    wait(&app, "the charge rule", |s| s.session.controls.heat == 70.0 && s.session.controls.air == 35.0);
+    wait(&app, "the timed rule", |s| s.session.controls.drum == 75.0);
+    send(&app, Intent::ToggleRule { id: "dry".into(), enabled: false });
+    send(&app, Intent::NextStage);
+    let state = wait(&app, "the marker", |s| s.session.events.iter().any(|e| e.kind == EventType::DryEnd));
+    assert_eq!(state.session.controls.heat, 70.0, "a rule switched off mid-roast stays quiet");
+    assert_eq!(status(&state, "dry"), RuleState::Off);
+    assert!(matches!(status(&state, "start"), RuleState::Ran { .. }));
+
+    send(&app, Intent::Drop);
+    wait(&app, "cooling", |s| {
+        let c = s.session.controls;
+        (c.heat, c.air, c.drum, c.cooling) == (0.0, 100.0, 100.0, 1.0)
+    });
+    // Longer than the time allowed for a change to be confirmed: nothing falls back.
+    std::thread::sleep(Duration::from_millis(1300));
+    let c = wait(&app, "a settled state", |_| true).session.controls;
+    assert_eq!((c.heat, c.air, c.drum, c.target, c.cooling), (0.0, 100.0, 100.0, 240.0, 1.0));
+    let refused: Vec<_> = events
+        .try_iter()
+        .filter(|e| matches!(e, AppEvent::Notice(Notice::WriteFailed { .. } | Notice::NotConnected)))
+        .collect();
+    assert!(refused.is_empty(), "{refused:?}");
+
+    send(&app, Intent::Save);
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    let id = library.roasts[0].id.clone();
+    let saved = app.call(move |a| a.roast_detail(&id)).unwrap().unwrap();
+    let ran: Vec<_> = saved.roast.automations_run.iter().map(|r| r.rule_id.as_str()).collect();
+    assert_eq!(ran, ["start", "later", "g_drop_cool"]);
+
+    drop(app);
+    let (app, _events) = start(dir.path());
+    let rules = app.call(|a| a.snapshot().library.rules).unwrap();
+    let dry = rules.iter().find(|r| r.id == "dry").expect("kept");
+    assert!(!dry.enabled);
+    assert!(rules.iter().any(|r| r.id == "later"));
+}
+
+/// Writes the TypeScript types the UI imports.
+#[test]
+fn export_typescript_bindings() {
+    use ts_rs::TS;
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/ipc/bindings");
+    let _ = std::fs::remove_dir_all(dir);
+    AppEvent::export_all_to(dir).unwrap();
+    Snapshot::export_all_to(dir).unwrap();
+    Intent::export_all_to(dir).unwrap();
+    RoastDetail::export_all_to(dir).unwrap();
+    PreviewResult::export_all_to(dir).unwrap();
+    ExportKind::export_all_to(dir).unwrap();
+    caldera_core::quick::Setting::export_all_to(dir).unwrap();
+    caldera_bluetooth::Device::export_all_to(dir).unwrap();
+}

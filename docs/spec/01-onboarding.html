@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" class="theme-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CalderaOS – Welcome</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<!--
+  SCREEN: First-launch onboarding (4 steps). See SPEC.md → "01 Onboarding".
+  Shown only when no machine is configured. No account, no network.
+-->
+<style>
+  .page { min-height: 100vh; display: flex; flex-direction: column; padding: 20px 24px 24px; }
+  .top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .dots { display: flex; gap: 4px; }
+  .dots span { width: 28px; height: 4px; border-radius: 2px; background: var(--s2); }
+  .dots span.on { background: var(--tx); }
+  main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; padding-top: 48px; display: flex; flex-direction: column; gap: 28px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } .h1 { font-size: 34px; } }
+  .list { padding: 4px 20px; }
+  .list > div { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--s2); }
+  .list > div:last-child { border-bottom: none; }
+  .grow { flex: 1; }
+  footer { width: 100%; max-width: 980px; margin: 28px auto 0; display: flex; align-items: center; gap: 12px; }
+  .step { display: none; flex-direction: column; gap: 28px; }
+  .step.active { display: flex; }
+  .roaster-icon { width: 44px; height: 44px; }
+  .batch { display: flex; align-items: center; gap: 4px; background: var(--s2); border-radius: 999px; padding: 3px; }
+  .batch button { width: 36px; height: 36px; border-radius: 50%; color: var(--mu); font-size: 18px; }
+  .batch input { width: 56px; text-align: right; background: transparent; border: none; outline: none; font-size: 15px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span style="font-weight: 700; font-size: 17px; letter-spacing: -0.02em">CalderaOS</span>
+    <span style="flex: 1"></span>
+    <span class="small muted">Works offline · No account needed</span>
+    <div class="dots" id="dots" aria-label="Step 1 of 4"><span class="on"></span><span></span><span></span><span></span></div>
+  </header>
+
+  <main>
+    <!-- STEP 1: choose roaster -->
+    <section class="step active" data-step-n="1">
+      <div><h1 class="h1">Which roaster do you use?</h1><p class="muted" style="font-size: 16px; margin: 8px 0 0">CalderaOS supports the Kaleido M2 Lite to start. More machines will come as contributors add them.</p></div>
+      <div class="grid3">
+        <button class="pick" aria-pressed="true" style="display: flex; flex-direction: column; gap: 14px; min-height: 160px">
+          <span style="display: flex; justify-content: space-between; align-items: flex-start">
+            <svg class="roaster-icon" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M16 6h12l-3 8h-6z"/><rect x="7" y="14" width="30" height="20" rx="6"/><circle cx="22" cy="24" r="5"/><path d="M11 34v4M33 34v4"/></svg>
+            <span class="badge">Supported</span>
+          </span>
+          <span><span style="display: block; font-size: 16px; font-weight: 600">Kaleido M2 Lite</span><span class="small muted">USB · Bluetooth</span></span>
+        </button>
+        <div class="pick" style="display: flex; flex-direction: column; gap: 14px; min-height: 160px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--s2)">
+          <svg class="roaster-icon" viewBox="0 0 44 44" fill="none" stroke="var(--mu)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M22 12v20M12 22h20"/></svg>
+          <span><span style="display: block; font-size: 16px; font-weight: 600">Your roaster next?</span><span class="small muted">CalderaOS is open source. Help add support for your machine.</span></span>
+          <a href="#" class="small" style="margin-top: auto">How to contribute a machine</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: connect -->
+    <section class="step" data-step-n="2">
+      <div><h1 class="h1">Connect your Kaleido M2 Lite</h1><p class="muted" style="font-size: 16px; margin: 8px 0 0">Switch the roaster on, then choose how it's connected.</p></div>
+      <div class="grid2" id="connPick">
+        <button class="pick" aria-pressed="true" data-conn="usb" style="display: flex; gap: 14px; align-items: center"><span class="btn-icon" style="width: 44px; height: 44px; background: var(--s2); font-weight: 700; font-size: 13px">USB</span><span><span style="display: block; font-size: 16px; font-weight: 600">USB cable</span><span class="small muted">Most reliable while roasting</span></span></button>
+        <button class="pick" aria-pressed="false" data-conn="bt" style="display: flex; gap: 14px; align-items: center"><span class="btn-icon" style="width: 44px; height: 44px; background: var(--s2); font-weight: 700; font-size: 13px">BT</span><span><span style="display: block; font-size: 16px; font-weight: 600">Bluetooth</span><span class="small muted">No cable; keep the computer close</span></span></button>
+      </div>
+      <section class="card" style="padding: 8px 20px">
+        <div style="display: flex; align-items: center; gap: 14px; padding: 14px 0">
+          <span id="connDot" style="width: 10px; height: 10px; border-radius: 50%; background: var(--warm)"></span>
+          <div class="grow"><div style="font-size: 15px; font-weight: 600">Kaleido M2 Lite</div><div class="small muted" id="connPort">Searching…</div></div>
+          <span class="small" style="font-weight: 600" id="connState">Searching</span>
+        </div>
+        <div class="divider"></div>
+        <div style="display: flex; gap: 40px; padding: 16px 0; align-items: flex-end">
+          <div><div class="small muted">Bean</div><div class="metric" id="cBean">—</div></div>
+          <div><div class="small muted">Air</div><div class="metric" id="cAir">—</div></div>
+          <div class="small muted" style="padding-bottom: 6px" id="connHint">Waiting for the first reading…</div>
+        </div>
+      </section>
+      <a href="#" class="small muted">Not showing up? Troubleshooting tips</a>
+    </section>
+
+    <!-- STEP 3: preferences -->
+    <section class="step" data-step-n="3">
+      <div><h1 class="h1">Make it yours</h1><p class="muted" style="font-size: 16px; margin: 8px 0 0">A few defaults. You can change all of them later in Settings.</p></div>
+      <section class="card list">
+        <div><span class="grow" style="font-size: 15px; font-weight: 500">Temperature</span><div class="seg" role="group" aria-label="Temperature unit"><button aria-pressed="true">°C</button><button aria-pressed="false">°F</button></div></div>
+        <div><span class="grow" style="font-size: 15px; font-weight: 500">Theme</span><div class="seg" role="group" aria-label="Theme" id="themeSeg"><button aria-pressed="true" data-value="dark">Dark</button><button aria-pressed="false" data-value="light">Light</button><button aria-pressed="false" data-value="system">System</button></div></div>
+        <div>
+          <span class="grow"><span style="display: block; font-size: 15px; font-weight: 500">Usual batch size</span><span class="small muted">Green coffee per roast. Pre-filled on every new roast.</span></span>
+          <div class="batch" data-stepper data-min="10" data-max="1000" data-inc="10">
+            <button data-step="-1" aria-label="Smaller batch">−</button>
+            <input class="num-input" inputmode="numeric" value="150" aria-label="Usual batch size in grams" style="width: 56px; font-size: 15px"><span class="small muted" style="padding-right: 6px">g</span>
+            <button data-step="1" aria-label="Larger batch">+</button>
+          </div>
+        </div>
+        <div><span class="grow"><span style="display: block; font-size: 15px; font-weight: 500">Mark turning point automatically</span><span class="small muted">You can still move it after the roast.</span></span><button class="switch" role="switch" aria-checked="true" aria-label="Mark turning point automatically"></button></div>
+      </section>
+    </section>
+
+    <!-- STEP 4: ready -->
+    <section class="step" data-step-n="4">
+      <div><h1 class="h1">You're ready to roast</h1><p class="muted" style="font-size: 16px; margin: 8px 0 0">Press Preheat when you're ready to warm up, then Charge when the beans go in.</p></div>
+      <section class="card list">
+        <div><span class="grow muted">Machine</span><b>Kaleido M2 Lite</b></div>
+        <div><span class="grow muted">Connection</span><b id="sumConn">USB cable</b></div>
+        <div><span class="grow muted">Units · usual batch</span><b id="sumBatch">°C · 150 g</b></div>
+      </section>
+      <div class="grid2">
+        <button class="pick" disabled aria-disabled="true"><span style="display: flex; justify-content: space-between"><span style="font-size: 15px; font-weight: 600">Import from Artisan</span><span class="badge badge-soon">Coming soon</span></span><span class="small muted" style="display: block; margin-top: 4px">Bring in past roasts and profiles (.alog)</span></button>
+        <button class="pick" disabled aria-disabled="true"><span style="display: flex; justify-content: space-between"><span style="font-size: 15px; font-weight: 600">Try a demo roast</span><span class="badge badge-soon">Coming soon</span></span><span class="small muted" style="display: block; margin-top: 4px">Replay a recorded roast, no machine needed</span></button>
+      </div>
+      <p class="small muted" style="margin: 0">Your roasts stay on this computer. AI roast feedback with your own API key will come in a later version.</p>
+    </section>
+  </main>
+
+  <footer>
+    <button class="btn" id="back" hidden>Back</button>
+    <span style="flex: 1"></span>
+    <button class="btn-cta" id="next" style="height: 52px; font-size: 16px; padding: 0 32px">Continue</button>
+    <a class="btn-cta" id="finish" href="02-roast.html" hidden style="height: 56px; display: inline-flex; align-items: center; text-decoration: none; font-size: 17px">Start using CalderaOS</a>
+  </footer>
+</div>
+<div class="proto-bar"><span>Prototype ·</span><button data-theme-toggle>Theme</button></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var step = 1, $ = function (s) { return document.querySelector(s); }, conn = "usb", connTimer;
+  function show() {
+    document.querySelectorAll(".step").forEach(function (s) { s.classList.toggle("active", +s.dataset.stepN === step); });
+    document.querySelectorAll("#dots span").forEach(function (d, i) { d.classList.toggle("on", i < step); });
+    $("#dots").setAttribute("aria-label", "Step " + step + " of 4");
+    $("#back").hidden = step === 1; $("#next").hidden = step === 4; $("#finish").hidden = step !== 4;
+    $("#next").disabled = step === 2 && $("#connState").textContent !== "Connected";
+    $("#next").style.opacity = $("#next").disabled ? .4 : 1;
+    if (step === 2) connect();
+    if (step === 4) { $("#sumConn").textContent = conn === "usb" ? "USB cable" : "Bluetooth"; $("#sumBatch").textContent = ($(".seg button[aria-pressed=true]").textContent) + " · " + $(".batch input").value + " g"; }
+  }
+  function connect() {   /* simulated discovery: searching → connected → first reading */
+    clearTimeout(connTimer);
+    $("#connDot").style.background = "var(--warm)"; $("#connState").textContent = "Searching"; $("#connState").style.color = "var(--warm)";
+    $("#connPort").textContent = conn === "usb" ? "Looking for a Kaleido on USB…" : "Scanning for Bluetooth devices…";
+    $("#cBean").textContent = "—"; $("#cAir").textContent = "—"; $("#connHint").textContent = "Waiting for the first reading…"; show2();
+    connTimer = setTimeout(function () {
+      $("#connDot").style.background = "var(--on)"; $("#connState").textContent = "Connected"; $("#connState").style.color = "var(--on)";
+      $("#connPort").textContent = conn === "usb" ? "USB · /dev/tty.usbserial-1410" : "Bluetooth · signal strong";
+      $("#cBean").textContent = "24.6°"; $("#cAir").textContent = "25.1°"; $("#connHint").textContent = "Live readings, so the probes are working."; show2();
+    }, 1400);
+  }
+  function show2() { $("#next").disabled = $("#connState").textContent !== "Connected"; $("#next").style.opacity = $("#next").disabled ? .4 : 1; }
+  $("#next").onclick = function () { if (!this.disabled) { step++; show(); } };
+  $("#back").onclick = function () { step--; show(); };
+  document.querySelectorAll("[data-conn]").forEach(function (b) {
+    b.onclick = function () { conn = b.dataset.conn; document.querySelectorAll("[data-conn]").forEach(function (x) { x.setAttribute("aria-pressed", x === b); }); connect(); };
+  });
+  $("#themeSeg").addEventListener("change", function (e) { if (e.detail !== "system") Caldera.applyTheme(e.detail); });
+  show();
+})();
+</script>
+</body>
+</html>

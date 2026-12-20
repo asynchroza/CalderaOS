@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" class="theme-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CalderaOS – Settings</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<!--
+  SCREEN: Settings. See SPEC.md → "05 Settings".
+  Everything here is stored locally. Quick buttons are defined here (the layout itself
+  is fixed in the MVP).
+-->
+<style>
+  .page { min-height: 100vh; padding: 12px 20px 64px; display: flex; flex-direction: column; gap: 16px; }
+  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 44px; }
+  .nav { display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--s1); }
+  .nav a { height: 34px; padding: 0 14px; border-radius: 999px; display: flex; align-items: center; text-decoration: none; color: var(--mu); font-size: 13px; font-weight: 600; }
+  .nav a[aria-current="page"] { background: var(--s2); color: var(--tx); }
+  .wrap { width: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+  .group h2 { margin: 0 0 8px 4px; }
+  .rows { padding: 4px 18px; }
+  .rows > .row { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--s2); flex-wrap: wrap; }
+  .rows > .row:last-child { border-bottom: none; }
+  .grow { flex: 1; min-width: 200px; }
+  .t1 { display: block; font-size: 15px; font-weight: 500; }
+  .t2 { display: block; font-size: 13px; color: var(--mu); }
+  .batch { display: flex; align-items: center; gap: 4px; background: var(--s2); border-radius: 999px; padding: 3px; }
+  .batch button { width: 36px; height: 36px; border-radius: 50%; color: var(--mu); font-size: 18px; }
+  .qb { display: grid; grid-template-columns: 140px 1fr 40px; gap: 8px; align-items: center; width: 100%; }
+  .qb input { height: 40px; border: none; border-radius: 10px; background: var(--s2); color: var(--tx); padding: 0 12px; font-size: 14px; font-weight: 600; }
+  .qb .preview { font-size: 12px; color: var(--mu); grid-column: 2 / 3; margin-top: -4px; }
+  .pre-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+  @media (max-width: 640px) { .pre-grid { grid-template-columns: 1fr; } .qb { grid-template-columns: 1fr 40px; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span style="font-weight: 700; font-size: 17px; letter-spacing: -0.02em">CalderaOS</span>
+    <nav class="nav" aria-label="Main"><a href="02-roast.html">Roast</a><a href="03-automations.html">Profiles & automations</a><a href="04-history.html">History</a><a href="05-settings.html" aria-current="page">Settings</a></nav>
+  </header>
+
+  <div class="wrap">
+    <h1 class="h1" style="font-size: 36px">Settings</h1>
+
+    <section class="group"><h2 class="h3">Machine</h2>
+      <div class="card rows">
+        <div class="row"><span class="grow"><span class="t1">Kaleido M2 Lite</span><span class="t2">USB · /dev/tty.usbserial-1410 · reading 2× per second</span></span><span class="small" style="color: var(--on); font-weight: 600">Connected</span><button class="btn" style="height: 40px; font-size: 13px; background: var(--s2)">Reconnect</button></div>
+        <div class="row"><span class="grow"><span class="t1">Connection</span></span><div class="seg" role="group" aria-label="Connection"><button aria-pressed="true">USB</button><button aria-pressed="false">Bluetooth</button></div></div>
+        <div class="row"><span class="grow"><span class="t1">Forget this machine</span><span class="t2">You'll go through setup again. Your roasts are kept.</span></span><button class="btn-ghost" style="color: var(--danger)">Forget</button></div>
+      </div>
+    </section>
+
+    <section class="group"><h2 class="h3">Preheat</h2>
+      <div class="card rows">
+        <div class="row"><span class="grow"><span class="t2">Applied when you press Preheat on the Roast screen. Preheat never starts by itself.</span></span></div>
+        <div class="row"><div class="pre-grid">
+          <div class="ctl nested" data-stepper data-min="0" data-max="100" data-inc="5"><span class="lbl">Heat</span><span class="val"><span class="num">100</span><span class="unit">%</span></span><button data-step="-1" aria-label="Lower heat">−</button><button data-step="1" aria-label="Raise heat">+</button></div>
+          <div class="ctl nested" data-stepper data-min="0" data-max="100" data-inc="5"><span class="lbl">Air</span><span class="val"><span class="num">30</span><span class="unit">%</span></span><button data-step="-1" aria-label="Lower air">−</button><button data-step="1" aria-label="Raise air">+</button></div>
+          <div class="ctl nested" data-stepper data-min="0" data-max="100" data-inc="5"><span class="lbl">Drum</span><span class="val"><span class="num">60</span><span class="unit">%</span></span><button data-step="-1" aria-label="Lower drum">−</button><button data-step="1" aria-label="Raise drum">+</button></div>
+          <div class="ctl nested" data-stepper data-min="100" data-max="250" data-inc="5"><span class="lbl">Target</span><span class="val"><span class="num">200</span><span class="unit">°</span></span><button data-step="-1" aria-label="Lower target">−</button><button data-step="1" aria-label="Raise target">+</button></div>
+        </div></div>
+        <div class="row"><span class="grow"><span class="t1">Tell me when it's ready</span><span class="t2">When bean temperature has been steady for 1 minute</span></span><button class="switch" role="switch" aria-checked="true" aria-label="Tell me when preheat is ready"></button></div>
+        <div class="row"><span class="grow"><span class="t1">Stop preheat if nobody charges</span><span class="t2">Sets heat to 0% after this long at temperature</span></span><div class="seg" role="group" aria-label="Preheat timeout"><button aria-pressed="false">Never</button><button aria-pressed="false">10 min</button><button aria-pressed="true">20 min</button><button aria-pressed="false">30 min</button></div></div>
+      </div>
+    </section>
+
+    <section class="group"><h2 class="h3">Roasting</h2>
+      <div class="card rows">
+        <div class="row"><span class="grow"><span class="t1">Usual batch size</span><span class="t2">Pre-filled as green weight on every new roast</span></span>
+          <div class="batch" data-stepper data-min="10" data-max="1000" data-inc="10"><button data-step="-1" aria-label="Smaller batch">−</button><input class="num-input" inputmode="numeric" value="150" aria-label="Usual batch size in grams" style="width: 56px; font-size: 15px"><span class="small muted" style="padding-right: 6px">g</span><button data-step="1" aria-label="Larger batch">+</button></div></div>
+        <div class="row"><span class="grow"><span class="t1">Temperature unit</span></span><div class="seg" role="group" aria-label="Temperature unit"><button aria-pressed="true">°C</button><button aria-pressed="false">°F</button></div></div>
+        <div class="row"><span class="grow"><span class="t1">Mark turning point automatically</span><span class="t2">You can move it after the roast</span></span><button class="switch" role="switch" aria-checked="true" aria-label="Mark turning point automatically"></button></div>
+        <div class="row"><span class="grow"><span class="t1">RoR window</span><span class="t2">Longer is smoother but reacts later</span></span><div class="seg" role="group" aria-label="RoR window"><button aria-pressed="false">15 s</button><button aria-pressed="true">30 s</button><button aria-pressed="false">60 s</button></div></div>
+        <div class="row"><span class="grow"><span class="t1">Keyboard shortcuts</span><span class="t2">Space: Charge / next stage · D: Drop · ⌘Z / Ctrl+Z: Undo last mark</span></span></div>
+      </div>
+    </section>
+
+    <section class="group"><h2 class="h3">Quick buttons</h2>
+      <div class="card rows" id="qbRows">
+        <div class="row"><span class="grow"><span class="t2">Shown under the graph while roasting. Hidden when you have none. Codes: H heat, A air, D drum, T target, followed by a number. B also means heat.</span></span></div>
+      </div>
+      <div style="padding: 10px 4px"><button class="btn" id="addQb" style="height: 40px; font-size: 13px">+ Add quick button</button></div>
+    </section>
+
+    <section class="group"><h2 class="h3">Appearance</h2>
+      <div class="card rows"><div class="row"><span class="grow"><span class="t1">Theme</span></span><div class="seg" role="group" aria-label="Theme" id="themeSeg"><button aria-pressed="true" data-value="dark">Dark</button><button aria-pressed="false" data-value="light">Light</button><button aria-pressed="false" data-value="system">System</button></div></div></div>
+    </section>
+
+    <section class="group"><h2 class="h3">Data</h2>
+      <div class="card rows">
+        <div class="row"><span class="grow"><span class="t1">Roast folder</span><span class="t2">~/Documents/CalderaOS · 48 roasts · 6.2 MB</span></span><button class="btn" style="height: 40px; font-size: 13px; background: var(--s2)">Open</button><button class="btn" style="height: 40px; font-size: 13px; background: var(--s2)">Change</button></div>
+        <div class="row"><span class="grow"><span class="t1">Export everything</span><span class="t2">All roasts, profiles and rules as one .zip</span></span><button class="btn" style="height: 40px; font-size: 13px; background: var(--s2)">Export</button></div>
+        <div class="row" style="opacity: .6"><span class="grow"><span class="t1">Import from Artisan</span><span class="t2">.alog roasts and profiles</span></span><span class="badge badge-soon">Coming soon</span></div>
+      </div>
+    </section>
+
+    <section class="group"><h2 class="h3">AI roast feedback</h2>
+      <div class="card rows"><div class="row" style="opacity: .6"><span class="grow"><span class="t1">Your LLM API key</span><span class="t2">Optional. Used only when you ask for feedback on a roast.</span></span><span class="badge badge-soon">Coming later</span></div></div>
+    </section>
+
+    <section class="group"><h2 class="h3">About</h2>
+      <div class="card rows"><div class="row"><span class="grow"><span class="t1">CalderaOS 0.1.0</span><span class="t2">Open source · works fully offline</span></span><a href="#" class="small">Source code</a></div></div>
+    </section>
+  </div>
+</div>
+<div class="proto-bar"><span>Prototype ·</span><button data-theme-toggle>Theme</button></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var qbs = [["Gentle", "H40 T210"], ["More air", "A70"], ["B40T30", "B40T30"]];
+  var map = { H: "Heat", B: "Heat", A: "Air", D: "Drum", T: "Target" };
+  function parse(code) {
+    var out = [], m, re = /([HBADT])\s*(\d{1,3})/gi;
+    while ((m = re.exec(code))) { var k = m[1].toUpperCase(); out.push(map[k] + " " + m[2] + (k === "T" ? "°" : "%")); }
+    return out.length ? out.join(" · ") : "No valid codes yet";
+  }
+  function render() {
+    var rows = document.getElementById("qbRows"), head = rows.firstElementChild;
+    rows.innerHTML = ""; rows.appendChild(head);
+    qbs.forEach(function (q, i) {
+      var d = document.createElement("div"); d.className = "row";
+      d.innerHTML = '<div class="qb"><input value="' + q[0] + '" aria-label="Button label" data-i="' + i + '" data-k="0"><input value="' + q[1] + '" aria-label="Command" data-i="' + i + '" data-k="1" style="font-family: ui-monospace, monospace"><button class="btn-icon" style="background: var(--s2)" aria-label="Remove quick button" data-rm="' + i + '">×</button><span class="preview" id="pv' + i + '">' + parse(q[1]) + '</span></div>';
+      rows.appendChild(d);
+    });
+  }
+  document.addEventListener("input", function (e) { var i = e.target.dataset.i; if (i == null) return; qbs[i][+e.target.dataset.k] = e.target.value; document.getElementById("pv" + i).textContent = parse(qbs[i][1]); });
+  document.addEventListener("click", function (e) { var r = e.target.closest("[data-rm]"); if (r) { qbs.splice(+r.dataset.rm, 1); render(); } if (e.target.closest("#addQb")) { qbs.push(["New", "H50"]); render(); } });
+  document.getElementById("themeSeg").addEventListener("change", function (e) { if (e.detail !== "system") Caldera.applyTheme(e.detail); });
+  render();
+})();
+</script>
+</body>
+</html>

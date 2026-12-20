@@ -1,0 +1,17 @@
+[package]
+name = "caldera-bluetooth"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serde.workspace = true
+serialport.workspace = true
+ts-rs.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", features = ["CFRunLoop", "block2"] }
+objc2-foundation = "0.3"
+objc2-io-bluetooth = { version = "0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "IOBluetoothObject", "IOBluetoothDevice", "IOBluetoothDeviceInquiry", "IOBluetoothRFCOMMChannel", "IOBluetoothSDPServiceRecord", "IOBluetoothSDPUUID", "IOBluetoothUserLib", "Bluetooth"] }

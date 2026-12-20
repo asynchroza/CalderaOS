@@ -1,0 +1,20 @@
+[package]
+name = "caldera-app"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+caldera-core.workspace = true
+caldera-machine.workspace = true
+caldera-kaleido.workspace = true
+caldera-store.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true
+
+[dev-dependencies]
+caldera-bluetooth.workspace = true
+ts-rs.workspace = true
+tempfile = "3"
