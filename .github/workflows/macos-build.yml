@@ -1,26 +1,29 @@
-name: macOS build
+name: macOS release
 
-# A production (release) build of the app, to download and try. Only the newest one is kept.
+# Every push to main becomes a release with the disk image attached, one patch version above the
+# last. Releases are kept. To start a new minor or major series, raise "version" in
+# src-tauri/tauri.conf.json.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
-  actions: write # to delete the earlier builds
+  contents: write # to tag and publish the release
 
+# One at a time, so that two pushes never take the same version number.
 concurrency:
-  group: macos-build
-  cancel-in-progress: true
+  group: macos-release
+  cancel-in-progress: false
 
 jobs:
-  build:
+  release:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest # Apple silicon
-    env:
-      ARTIFACT: CalderaOS-macos
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags and the commits since the last one
 
       - uses: pnpm/action-setup@v4
         with:
@@ -32,32 +35,38 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
+      - name: Pick the version
+        id: version
+        run: |
+          file=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          series=${file%.*}
+          patch=${file##*.}
+          newest=$(git tag -l "v$series.*" | sed "s/^v$series\.//" | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
+          if [ -n "$newest" ] && [ "$newest" -ge "$patch" ]; then patch=$((newest + 1)); fi
+          echo "version=$series.$patch" >> "$GITHUB_OUTPUT"
+
       - run: pnpm install --frozen-lockfile
 
       - name: Build the disk image
         env:
           # No Apple developer certificate yet: sign ad hoc, so the bundle has a valid signature.
           APPLE_SIGNING_IDENTITY: "-"
+          VERSION: ${{ steps.version.outputs.version }}
         # The hardened runtime is only needed for notarising, and would block Bluetooth
         # without an entitlement.
-        run: pnpm tauri build --bundles dmg --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'
+        run: pnpm tauri build --bundles dmg --config "{\"version\":\"$VERSION\",\"bundle\":{\"macOS\":{\"hardenedRuntime\":false}}}"
 
-      - uses: actions/upload-artifact@v4
-        id: upload
-        with:
-          name: ${{ env.ARTIFACT }}
-          path: target/release/bundle/dmg/*.dmg
-          if-no-files-found: error
-          compression-level: 0 # a disk image is already compressed
-
-      # After the upload, so a failed build leaves the last good one in place.
-      - name: Delete earlier builds
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          KEEP: ${{ steps.upload.outputs.artifact-id }}
+          TAG: v${{ steps.version.outputs.version }}
         run: |
-          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT&per_page=100" \
-            --jq ".artifacts[] | select(.id != $KEEP) | .id")
-          for id in $ids; do
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
-          done
+          previous=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          {
+            echo "For Macs with Apple silicon. Download the .dmg below."
+            echo
+            echo "## Changes"
+            if [ -n "$previous" ]; then git log --pretty='- %s' "$previous..HEAD"; else git log -10 --pretty='- %s'; fi
+          } > notes.md
+          gh release create "$TAG" target/release/bundle/dmg/*.dmg \
+            --target "$GITHUB_SHA" --title "CalderaOS $TAG" --notes-file notes.md --latest

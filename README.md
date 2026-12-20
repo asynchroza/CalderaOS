@@ -8,6 +8,15 @@ preheat, stop preheat and the cooling fan have been checked. USB, a roast with b
 have **not**. The roaster stops heating when the beans reach the Target, so keep it above where
 you mean to drop. Do not leave a roaster unattended.
 
+## Download
+
+Get the newest build for Macs with Apple silicon from the
+[latest release](https://github.com/asynchroza/CalderaOS/releases/latest).
+
+The app is not signed with an Apple certificate, so macOS blocks it the first time. Open it once,
+then choose **Open Anyway** under System Settings → Privacy & Security. If macOS says the app is
+damaged instead, run `xattr -dr com.apple.quarantine /Applications/CalderaOS.app`.
+
 ## Run it
 
 Needs [Rust](https://rustup.rs), Node 24+, pnpm, and the
