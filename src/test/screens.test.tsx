@@ -170,6 +170,25 @@ describe("History", () => {
     expect(screen.getByRole("table").textContent).not.toContain("Huila");
   });
 
+  it("changes the coffee of a saved roast, and the table, search and graph follow", async () => {
+    arrange(appState(), withRoasts, { roast_detail: detail });
+    show(<History />);
+    const field = await screen.findByRole("textbox", { name: "Coffee" });
+    fireEvent.change(field, { target: { value: "Sidama" } });
+    fireEvent.blur(field);
+    expect(calls("update_roast")[0]).toEqual({ id: "b", coffee: "Sidama", notes: null, tp_t: null });
+
+    // What Rust sends back after saving.
+    arrange(appState(), withRoasts, { roast_detail: { ...detail, roast: { ...detail.roast, coffee: "Sidama" } } });
+    act(() => useStore.setState({ library: { ...withRoasts, roasts: [summary("b", 2, "Sidama"), summary("a", 1, "Guji")] } }));
+    expect(await screen.findByRole("heading", { name: "Sidama" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "sidama" } });
+    expect(screen.getByRole("table").textContent).toContain("Sidama");
+    expect(screen.getByRole("table").textContent).not.toContain("Guji");
+    click(/Opens? the (full|roast) graph/);
+    expect(screen.getByRole("dialog", { hidden: true }).textContent).toContain("Sidama");
+  });
+
   it("moves the turning point by a second", async () => {
     arrange(appState(), withRoasts, { roast_detail: detail });
     show(<History />);

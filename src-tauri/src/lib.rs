@@ -73,8 +73,14 @@ fn roast_detail(backend: State<Backend>, id: String) -> Out<RoastDetail> {
 }
 
 #[tauri::command(async, rename_all = "snake_case")]
-fn update_roast(backend: State<Backend>, id: String, notes: Option<String>, tp_t: Option<f64>) -> Out<()> {
-    backend.call(move |a| a.update_roast(&id, notes, tp_t))?
+fn update_roast(
+    backend: State<Backend>,
+    id: String,
+    coffee: Option<String>,
+    notes: Option<String>,
+    tp_t: Option<f64>,
+) -> Out<()> {
+    backend.call(move |a| a.update_roast(&id, coffee, notes, tp_t))?
 }
 
 #[tauri::command(async, rename_all = "snake_case")]

@@ -267,9 +267,18 @@ impl App {
         Ok(RoastDetail { roast, ror, phases })
     }
 
-    /// Edits to a saved roast: its notes, and where its turning point sits.
-    pub fn update_roast(&mut self, id: &str, notes: Option<String>, tp_t: Option<f64>) -> Result<(), String> {
+    /// Edits to a saved roast: its coffee, its notes, and where its turning point sits.
+    pub fn update_roast(
+        &mut self,
+        id: &str,
+        coffee: Option<String>,
+        notes: Option<String>,
+        tp_t: Option<f64>,
+    ) -> Result<(), String> {
         let mut roast = self.store.roast(id).ok_or("That roast no longer exists")?;
+        if let Some(coffee) = coffee {
+            roast.coffee = coffee.trim().to_string();
+        }
         if let Some(notes) = notes {
             roast.notes = notes;
         }

@@ -240,6 +240,29 @@ fn roasting_again_follows_that_roast_not_its_profile() {
     assert!(app.call(|a| a.snapshot().library.profiles).unwrap().is_empty());
 }
 
+#[test]
+fn the_coffee_of_a_saved_roast_can_be_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    caldera_store::Store::open(dir.path()).unwrap().save_roast(&past_roast(), 30.0).unwrap();
+    let (app, _events) = start(dir.path());
+
+    app.call(|a| a.update_roast("r_007", Some(" Huila ".into()), None, None)).unwrap().unwrap();
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    assert_eq!(library.roasts[0].coffee, "Huila");
+    // A profile saved from the roast is named after the new coffee.
+    assert_eq!(app.call(|a| a.profile_from_roast("r_007")).unwrap().unwrap().name, "Huila");
+
+    // Other edits leave the coffee alone, and it is on disk.
+    app.call(|a| a.update_roast("r_007", None, Some("Sweet".into()), None)).unwrap().unwrap();
+    let saved = caldera_store::Store::open(dir.path()).unwrap().roast("r_007").unwrap();
+    assert_eq!((saved.coffee.as_str(), saved.notes.as_str()), ("Huila", "Sweet"));
+
+    // It may be cleared again.
+    app.call(|a| a.update_roast("r_007", Some(String::new()), None, None)).unwrap().unwrap();
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    assert_eq!((library.roasts[0].coffee.as_str(), library.roasts[0].notes.as_str()), ("", "Sweet"));
+}
+
 fn fixture_profile() -> Profile {
     let json = include_str!("../../caldera-core/tests/fixtures/ethiopia_light.json");
     let mut profile: Profile = serde_json::from_str(json).unwrap();

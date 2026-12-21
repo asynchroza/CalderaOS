@@ -8,6 +8,7 @@ import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import { RoastPreview } from "../components/RoastPreview";
 import { VersionDialog } from "../components/VersionDialog";
+import { CommitInput } from "../components/ui";
 import { EVERYTHING, type SheetShow } from "../components/RoastSheet";
 import { EVENTS, batchNumber, clock, longDate, loss, percent, phaseText, shortDate, temp, timeOfDay } from "../lib/format";
 import { ordinal } from "../lib/thermal";
@@ -217,6 +218,10 @@ export function History() {
                 ))}
               </div>
             </div>
+            <label className="field">
+              Coffee
+              <CommitInput className="input" value={roast.coffee} placeholder="Optional" onCommit={(coffee) => void attempt(api.updateRoast(roast.id, { coffee }))} />
+            </label>
             <label className="field">
               Notes
               <textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== roast.notes && void attempt(api.updateRoast(roast.id, { notes }))} />
