@@ -26,8 +26,8 @@ export const profileVersions = (id: string) => invoke<ProfileVersion[]>("profile
 export const profilePreview = (profile: Profile) => invoke<ProfilePreview>("profile_preview", { profile });
 export const profileFromRoast = (roastId: string) => invoke<Profile>("profile_from_roast", { roast_id: roastId });
 export const roastDetail = (id: string) => invoke<RoastDetail>("roast_detail", { id });
-export const updateRoast = (id: string, change: { notes?: string; tpT?: number }) =>
-  invoke<void>("update_roast", { id, notes: change.notes ?? null, tp_t: change.tpT ?? null });
+export const updateRoast = (id: string, change: { coffee?: string; notes?: string; tpT?: number }) =>
+  invoke<void>("update_roast", { id, coffee: change.coffee ?? null, notes: change.notes ?? null, tp_t: change.tpT ?? null });
 export const previewRules = (rules: Rule[], referenceId: string) =>
   invoke<PreviewResult[]>("preview_rules", { rules, reference_id: referenceId });
 export const parseQuick = (command: string) => invoke<Setting[]>("parse_quick", { command });
