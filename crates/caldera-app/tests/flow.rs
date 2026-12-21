@@ -141,7 +141,15 @@ fn past_roast() -> Roast {
         .unwrap()
         .points;
     let curve = Curve::new(&points);
-    let heat = |t: f64| if t < 120.0 { 100.0 } else if t < 300.0 { 60.0 } else { 45.0 };
+    let heat = |t: f64| {
+        if t < 120.0 {
+            100.0
+        } else if t < 300.0 {
+            60.0
+        } else {
+            45.0
+        }
+    };
     let sample = |i: u32| {
         let t = f64::from(i);
         Sample { t, bt: curve.at(t), et: 220.0, heat: heat(t), air: 30.0, drum: 60.0, target: 230.0 }
@@ -199,7 +207,10 @@ fn roasting_again_follows_that_roast_not_its_profile() {
     assert!(plan.temporary);
     let heat: Vec<StepValue> = plan.plan.as_ref().unwrap().heat.iter().map(|s| s.value).collect();
     assert_eq!(heat, [100.0, 60.0, 45.0].map(StepValue::Percent));
-    assert!(!dir.path().join("profiles").exists() || std::fs::read_dir(dir.path().join("profiles")).unwrap().next().is_none());
+    assert!(
+        !dir.path().join("profiles").exists()
+            || std::fs::read_dir(dir.path().join("profiles")).unwrap().next().is_none()
+    );
 
     send(&app, Intent::TogglePreheat);
     wait(&app, "a hot drum", |s| s.session.bt.is_some_and(|bt| bt > 190.0));
