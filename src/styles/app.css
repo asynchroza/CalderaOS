@@ -361,12 +361,13 @@ dialog.graph-dialog::backdrop { background: var(--scrim); }
 .md h1 { font-size: 28px; letter-spacing: -0.03em; margin: 0 0 16px; }
 .md h2 { font-size: 20px; letter-spacing: -0.02em; margin: 32px 0 8px; }
 .md h3 { font-size: 16px; margin: 24px 0 8px; }
+.md h4 { font-size: 14px; margin: 20px 0 8px; }
 .md p, .md ul, .md ol { margin: 0 0 12px; }
 .md li { margin-bottom: 4px; }
 .md blockquote { margin: 0 0 12px; padding: 2px 0 2px 14px; border-left: 3px solid var(--warm); }
 .md blockquote p { margin: 0; }
-.md code { background: var(--s2); border-radius: 5px; padding: 1px 5px; font-size: 0.92em; }
-.md pre { background: var(--s2); border-radius: 12px; padding: 12px 14px; overflow-x: auto; }
+.md code { background: var(--s2); border-radius: 4px; padding: 1px 2px; font-size: 0.92em; }
+.md pre { background: var(--s2); border-radius: 12px; margin: 0 0 12px; padding: 12px 14px; overflow-x: auto; }
 .md pre code { background: none; padding: 0; }
 .md-table { overflow-x: auto; margin: 0 0 16px; }
 .md table { border-collapse: collapse; width: 100%; font-size: 13px; }
