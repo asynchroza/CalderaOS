@@ -1,5 +1,5 @@
 // Draws parsed Markdown as ordinary elements, never as injected HTML. Covers what the guides in
-// docs/ use. Links within a guide scroll; others stay as text, since the app opens no web pages.
+// docs/help/ use. Links within a guide scroll; others stay as text, since the app opens no web pages.
 import type { Token, Tokens } from "marked";
 import { Fragment } from "react";
 import { plain, slug } from "../lib/docs";

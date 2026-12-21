@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { marked } from "marked";
 import { describe, expect, it } from "vitest";
+import { Markdown } from "../components/Markdown";
 import { DOCS, SECTIONS, search } from "../lib/docs";
 import { Help } from "../screens/Help";
 
@@ -7,21 +9,53 @@ const found = (query: string) => search(query, 3).map((h) => h.section.title);
 const shown = (query: string) => search(query)[0].snippet.map((p) => p.text).join("");
 
 describe("Searching the guides", () => {
-  it("puts the profile guide first and includes the others", () => {
-    expect(DOCS.map((d) => d.title)).toEqual(["Profiles and following", "Adding a roaster"]);
+  it("holds the guides in the order a new roaster would read them", () => {
+    expect(DOCS.map((d) => d.title)).toEqual([
+      "Your first roast",
+      "Staying safe",
+      "Making a profile",
+      "Roasting with a profile",
+      "Automations",
+      "History",
+      "Preheating and batches",
+      "Roaster, cooling and settings",
+    ]);
   });
 
-  it("answers a question in other words than the guide's", () => {
-    expect(found("what happens if bluetooth disconnects")[0]).toBe("Heat and safety");
-    expect(shown("what happens if bluetooth disconnects")).toContain("the profile stops");
-    expect(found("burner")[0]).toBe("Auto heat");
-    expect(found("how do I save a roast I liked")[0]).toBe("Saving a past roast");
+  it("is written for someone who roasts, with no code, file paths or design history", () => {
+    for (const doc of DOCS) {
+      const types = new Set<string>();
+      const text: string[] = [];
+      marked.walkTokens(doc.tokens, (t) => {
+        types.add(t.type);
+        if (t.type === "text") text.push(t.text);
+      });
+      expect([...types].filter((t) => t === "code" || t === "codespan"), doc.id).toEqual([]);
+      expect(text.join(" "), doc.id).not.toMatch(/\.(md|rs|tsx?|json)\b|\b(docs|src|crates)\/|\bRust\b|\bspec\b|pnpm|cargo/);
+    }
+  });
+
+  it.each([
+    ["how do I create my own profile", "Create your own profile"],
+    ["what does ramp mean", "HOLD and RAMP"],
+    ["how does auto work", "How Auto works"],
+    ["how do I take over", "Take over"],
+    ["how do automations work", "Automations"],
+    ["what happens if bluetooth disconnects", "If the connection drops"],
+  ])("answers %j", (question, section) => {
+    expect(found(question)).toContain(section);
+  });
+
+  it("keeps the warnings a roaster needs", () => {
+    expect(shown("what happens if bluetooth disconnects")).toContain("heater keeps its last setting");
+    expect(DOCS.find((d) => d.id === "safety")).toBeTruthy();
+    expect(SECTIONS.flatMap((s) => s.lines).join(" ")).toContain("Auto heat has never run on a real roaster");
   });
 
   it("forgives typos, endings and unfinished words", () => {
-    expect(found("chrage detecton")[0]).toBe("Charge detection");
-    expect(found("paus")).toContain("Using it");
-    expect(found("stopping the plan")).toContain("Using it");
+    expect(found("automaton")).toContain("Automations");
+    expect(found("paus")).toContain("Change one control yourself");
+    expect(found("ramping")).toContain("HOLD and RAMP");
   });
 
   it("finds nothing for nonsense or for filler alone", () => {
@@ -40,28 +74,35 @@ describe("Help tab", () => {
 
   it("shows a guide, and another from the contents", () => {
     render(<Help />);
-    expect(heading("Profiles and following")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Adding a roaster" }));
-    expect(heading("Adding a roaster")).toBeTruthy();
+    expect(heading("Your first roast")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Staying safe" }));
+    expect(heading("Staying safe")).toBeTruthy();
   });
 
   it("opens the guide a result is in", () => {
     render(<Help />);
-    type("add my own roaster");
-    fireEvent.click(screen.getAllByRole("button", { name: /Adding a roaster/ })[0]);
-    expect(heading("Adding a roaster")).toBeTruthy();
+    type("hold and ramp");
+    fireEvent.click(screen.getAllByRole("button", { name: /HOLD and RAMP/ })[0]);
+    expect(heading("Making a profile")).toBeTruthy();
     type("xqzv");
     expect(screen.getByText(/Nothing found/)).toBeTruthy();
   });
 
-  it("opens the first result on Enter, and follows a link inside a guide without leaving the tab", () => {
+  it("opens the first result on Enter", () => {
     render(<Help />);
-    fireEvent.click(screen.getByRole("button", { name: "Adding a roaster" }));
-    type("chrage detecton");
+    type("air temperature limit");
     fireEvent.submit(screen.getByRole("search"));
-    expect(heading("Profiles and following")).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 1, name: "Your first roast" })).toBeNull();
+  });
+});
+
+describe("Links in a guide", () => {
+  it("scrolls within the guide without leaving the tab, and leaves web links as text", () => {
+    const followed: string[] = [];
+    render(<Markdown tokens={marked.lexer("[Below](#below) and [elsewhere](https://example.com)")} idPrefix="x" onAnchor={(a) => followed.push(a)} />);
     const before = location.hash;
-    fireEvent.click(screen.getByRole("link", { name: "Not yet verified" }));
-    expect(location.hash).toBe(before);
+    fireEvent.click(screen.getByRole("link", { name: "Below" }));
+    expect([followed, location.hash]).toEqual([["below"], before]);
+    expect(screen.queryByRole("link", { name: "elsewhere" })).toBeNull();
   });
 });

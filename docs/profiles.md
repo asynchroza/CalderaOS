@@ -1,89 +1,31 @@
-# Profiles and following
+# Profiles and following: design notes
 
-A **profile** is a target bean curve plus a plan for Heat, Air and Drum. CalderaOS can **follow**
-it: it starts the roast when the beans go in and works the controls until you drop.
-
-> **Status:** run on the simulator and in tests only. The Auto heat controller has never been
-> tuned. See [Not yet verified](#not-yet-verified) before using it with beans.
-
-This guide is also in the app, under **Help**, where you can search it.
-
-## Using it
-
-**Make a profile** in one of two ways:
-
-- **From a roast you liked:** History → pick the roast → **Save as profile**.
-- **From scratch:** Automations → **+ New profile**. Start from Blank, Light filter, Omni or
-  Espresso, then drag the curve points and edit the plans.
-
-A new profile starts with Heat coming down through the roast: 90 % at Charge, 75 % at Dry end,
-55 % at First crack and 40 % at Drop, ramping between them. **These are a starting guess:**
-adjust them to your roaster and batch size. Nothing is on **Auto** unless you choose it, and
-without it Heat follows the plan even if the beans drift from the curve.
-
-**Roast with it:** on the Roast screen pick the profile, press **Preheat**, and add the beans when
-it is ready. **Charge now** does the same by hand. **Roast without following** shows the curve and
-leaves the controls to you.
-
-**During the roast:**
-
-| You do | What happens |
-|---|---|
-| Change Heat, Air or Drum | Only that control pauses. **Follow again** on its row hands it back |
-| **Take over** | The plan stops: all three controls keep their values |
-| **Follow profile again** | The plan resumes from now. Missed steps are not replayed |
-| **Cool down machine**, in the machine panel | Takes over, turns the heat off, then eases Air and Drum down |
-| Tap **First crack** | Records the real time, replacing any estimate |
-| **Undo** | Removes the last stage marked, by you or by the profile. Dry end and First crack then wait for your tap: Air and Drum go back to what they were just before the mark and stay there until you mark it |
-| **Drop now** | Ends the roast. CalderaOS never drops for you |
-
-## Versions
-
-A profile is numbered in versions, so that roasts run on different versions can be told apart.
-History shows the version each roast used. **Versions** on the profile (Automations), or
-**Compare versions** on a roast, lists what differs between any two: curve points, Heat, Air and
-Drum steps, the profile's own automations and its settings.
-
-A version that has been roasted never changes: your next edit makes a new one. Until then, edits
-change the version in place, and taking them all back returns to the one before. A new name alone
-is not a new version. The Safety and Every roast rules belong to no profile and are not versioned.
-
-Roasts saved before versions show no version. For a profile they used, version 1 is the profile as
-it was when you updated. Versions are kept in `profiles/versions/<id>/` in the data folder.
+For developers: why following behaves as it does, what the roast file keeps and what is still to be
+verified. How to use it is in [help/profiles.md](help/profiles.md) and
+[help/following.md](help/following.md), which the app shows under **Help**.
 
 ## Batch to batch
 
-The drum keeps heat from the roast before, so the same profile runs faster on a warm machine. The
-bean probe settles long before the drum does; the **air** temperature is the closest a machine
-without a drum probe comes to it.
+The drum keeps heat from the roast before. The bean probe settles long before the drum does, and the
+air temperature is the closest a machine without a drum probe comes to it. So **Ready to charge**
+needs the bean temperature settled, the air holding still and, with a reference roast, the air within
+a band of where that roast was charged.
 
-- **Ready to charge** shows while preheating. It needs the bean temperature settled, the air
-  temperature holding still for 60 s and, with a profile made from a roast, the air within ± 2° of
-  where that roast was charged. Charging early is allowed; CalderaOS says so and records it.
-- **A later batch** (one within an hour of the last drop, unless you cooled the machine down) can
-  preheat lower. Set how much under Settings → Batch to batch; it is off until you do.
-- **Drift warnings.** While following, the roast is compared with the reference roast at the turning
-  point and at 120, 150, 170 and 190 °C: how many seconds ahead or behind, and how much hotter the
-  air is. Without a reference roast, only the times are compared, against the curve.
-- **In History**, each roast shows the air temperature at charge, how long it soaked, which batch of
-  the session it was and whether it was ready. The roast file also keeps the last 3 minutes of
-  readings before charge (`preCharge`).
+A followed roast is compared with its reference at the turning point and at 120, 150, 170 and
+190 °C. Without a reference roast only the times are compared, against the curve. The roast file
+keeps the last 3 minutes of readings before charge (`preCharge`).
 
-If it never shows ready because the air sits above the reference's, the reference was probably
-charged on a colder drum than you have now. Set a lower preheat for later batches, or make the
-profile from a roast that had soaked longer.
+## Versions
 
-## Plans
+A version that has been roasted is never changed; until then, edits amend it in place. A roast records
+`profileRevision`. Versions are kept in `profiles/versions/<id>/` in the data folder. Roasts saved
+before versions count against version 1.
 
-Each plan is a list of steps. A step has:
+## Plan steps
 
-- **When:** a time after charge, or a stage (Charge, Turning point, Dry end, First crack, Drop).
-- **Value:** 0–100 %. Heat can also be **Auto**, which keeps the beans on the curve.
-- **HOLD** keeps the value until the next step. **RAMP** moves in a straight line to the next
-  step's value.
-
-A stage step runs when the stage actually happens. A ramp towards a stage aims for its planned
-time: if the stage is early the value jumps, and if it is late the ramp holds its end value.
+A step has a time or a stage, a value, and `hold` or `ramp`. A stage step runs when the stage
+actually happens. A ramp towards a stage aims for its planned time: if the stage is early the value
+jumps, and if it is late the ramp holds its end value.
 
 ## Decisions
 

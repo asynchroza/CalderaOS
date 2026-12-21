@@ -30,10 +30,11 @@ Roasts are saved in `Documents/CalderaOS`. You can change this in Settings.
 
 ## Profiles
 
-How to make and follow a roast profile, and why it behaves as it does:
-[docs/profiles.md](docs/profiles.md).
+How to make and follow a roast profile: [docs/help/profiles.md](docs/help/profiles.md). Why it
+behaves as it does: [docs/profiles.md](docs/profiles.md).
 
-Every guide in `docs/` is built into the app and searchable under **Help**.
+The guides in `docs/help/` are built into the app and searchable under **Help**. The rest of `docs/`
+is for developers and is not.
 
 ## Contribute
 

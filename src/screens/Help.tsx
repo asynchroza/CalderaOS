@@ -1,4 +1,4 @@
-// The guides, with a search box. What they say lives in docs/; this only shows it.
+// The guides, with a search box. What they say lives in docs/help/; this only shows it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { DOCS, SECTIONS, search, type Section } from "../lib/docs";

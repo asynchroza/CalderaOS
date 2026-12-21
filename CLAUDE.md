@@ -23,6 +23,8 @@ Set `CALDERA_DATA_DIR` when trying things out, so real roasts are not touched.
   Used instead of the `/dev/cu.` ports, which can open and carry nothing.
 - `crates/caldera-store`: files on disk.
 - `crates/caldera-app`: one thread that joins session, driver and store.
+- `docs/help/`: the in-app Help, in plain words for people who roast. Keep it true to the screens.
+  Developer notes go in `docs/`.
 - `src-tauri`: thin command layer. `src`: screens; `src/ipc/api.ts` is the only file that calls Rust.
 
 ## Rules

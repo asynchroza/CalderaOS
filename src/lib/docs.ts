@@ -1,4 +1,4 @@
-// The guides in docs/, built into the app, and search over them. Nothing is fetched.
+// The guides in docs/help/, built into the app, and search over them. Nothing is fetched.
 //
 // Search forgives typos and unfinished words, treats "stopped" like "stop", and knows the other
 // words a roaster might use for the same thing. It is not a language model: add to SAME when a
@@ -23,7 +23,8 @@ export type Section = {
 
 export type Hit = { section: Section; snippet: { text: string; match: boolean }[] };
 
-const FIRST = "profiles";
+/** The order a new roaster would read them in. A guide not listed here comes last. */
+const ORDER = ["getting-started", "safety", "profiles", "following", "automations", "history", "preheat", "settings"];
 
 export function slug(heading: string) {
   return heading.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").trim().replace(/\s+/g, "-");
@@ -43,14 +44,14 @@ function lines(token: Token): string[] {
       return (token as Tokens.List).items.map((item) => plain(item.tokens));
     case "table":
       return (token as Tokens.Table).rows.map((row) => row.map((cell) => plain(cell.tokens)).join(" · "));
-    case "code":
-      return [(token as Tokens.Code).text];
     default:
       return [];
   }
 }
 
-const files = import.meta.glob<string>("../../docs/*.md", { query: "?raw", import: "default", eager: true });
+const rank = (id: string) => (ORDER.indexOf(id) + 1 || ORDER.length + 1);
+
+const files = import.meta.glob<string>("../../docs/help/*.md", { query: "?raw", import: "default", eager: true });
 
 export const DOCS: Doc[] = Object.entries(files)
   .map(([path, text]) => {
@@ -59,7 +60,7 @@ export const DOCS: Doc[] = Object.entries(files)
     const heading = tokens.find((t): t is Tokens.Heading => t.type === "heading" && t.depth === 1);
     return { id, title: heading ? plain(heading.tokens) : id, tokens };
   })
-  .sort((a, b) => Number(b.id === FIRST) - Number(a.id === FIRST) || a.title.localeCompare(b.title));
+  .sort((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title));
 
 function sections(doc: Doc): Section[] {
   const top: Section = { id: doc.id, doc: doc.id, anchor: null, level: 1, title: doc.title, trail: [], lines: [] };
@@ -100,7 +101,7 @@ function stem(word: string) {
 }
 
 const SAME = [
-  "connection disconnect bluetooth usb unplug lost lose dropout link offline",
+  "disconnect bluetooth usb unplug lost lose dropout link offline",
   "heat heater burner power flame",
   "air airflow fan",
   "drum rotation rpm",
@@ -111,13 +112,12 @@ const SAME = [
   "auto automatic controller pid",
   "roaster machine kaleido hardware device",
   "save copy create make record duplicate",
-  "test tested try verify verified simulator simulate",
+  "test tested try tried pretend",
   "safety safe limit danger fire",
   "crack fc",
   "drop finish end eject",
   "ror rise rate",
-  "file json format store folder",
-  "code source",
+  "file store folder data",
   "edit change adjust",
 ].map((group) => group.split(" "));
 
@@ -129,9 +129,6 @@ function sameAs(word: string): string[] {
 // Each paragraph, bullet and table row is searched by itself, so that the one that answers is
 // found however long its section is. A section with no text is still found by its heading.
 const PASSAGES = SECTIONS.flatMap((section) => (section.lines.length ? section.lines : [""]).map((text) => ({ section, text })));
-
-/** Sample files and commands are there to be read once found, and rarely answer a question. */
-const CODE = new Set(DOCS.flatMap((d) => d.tokens.filter((t) => t.type === "code").map((t) => lines(t)[0].replace(/\s+/g, " ").trim())));
 
 /** "Take over" is one idea, which its two words are not. */
 const phrases = (text: string) => text.replace(/\btak(e|es|en|ing) over\b|\btook over\b/gi, "$& takeover");
@@ -185,7 +182,7 @@ export function search(query: string, limit = 8): Hit[] {
   }
   // Passages that answer more of the question come first; a section is as good as its best one.
   const ranked = [...totals]
-    .map(([id, t]) => ({ ...PASSAGES[id], score: t.score * (t.found / asked.length) ** 2 * (CODE.has(PASSAGES[id].text) ? 0.4 : 1), terms: t.terms }))
+    .map(([id, t]) => ({ ...PASSAGES[id], score: t.score * (t.found / asked.length) ** 2, terms: t.terms }))
     .sort((a, b) => b.score - a.score);
   const hits = new Map<string, Hit>();
   for (const r of ranked) {
