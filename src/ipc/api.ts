@@ -8,6 +8,7 @@ import type { Intent } from "./bindings/Intent";
 import type { PreviewResult } from "./bindings/PreviewResult";
 import type { Profile } from "./bindings/Profile";
 import type { ProfilePreview } from "./bindings/ProfilePreview";
+import type { ProfileVersion } from "./bindings/ProfileVersion";
 import type { RoastDetail } from "./bindings/RoastDetail";
 import type { Rule } from "./bindings/Rule";
 import type { Setting } from "./bindings/Setting";
@@ -21,6 +22,7 @@ export const dispatch = (intent: Intent) => invoke<void>("dispatch", { intent })
 export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
 export const saveRules = (set: string, rules: Rule[]) => invoke<void>("save_rules", { set, rules });
 export const saveProfile = (profile: Profile) => invoke<Profile>("save_profile", { profile });
+export const profileVersions = (id: string) => invoke<ProfileVersion[]>("profile_versions", { id });
 export const profilePreview = (profile: Profile) => invoke<ProfilePreview>("profile_preview", { profile });
 export const profileFromRoast = (roastId: string) => invoke<Profile>("profile_from_roast", { roast_id: roastId });
 export const roastDetail = (id: string) => invoke<RoastDetail>("roast_detail", { id });

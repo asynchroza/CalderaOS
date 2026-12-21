@@ -7,6 +7,7 @@ import * as api from "../ipc/api";
 import type { ExportKind } from "../ipc/bindings/ExportKind";
 import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import { RoastPreview } from "../components/RoastPreview";
+import { VersionDialog } from "../components/VersionDialog";
 import { EVERYTHING, type SheetShow } from "../components/RoastSheet";
 import { EVENTS, batchNumber, clock, longDate, loss, percent, phaseText, shortDate, temp, timeOfDay } from "../lib/format";
 import { ordinal } from "../lib/thermal";
@@ -23,6 +24,7 @@ export function History() {
   const [detail, setDetail] = useState<RoastDetail | null>(null);
   const [notes, setNotes] = useState("");
   const [open, setOpen] = useState(false);
+  const [comparing, setComparing] = useState(false);
   // Kept while History stays loaded, so the dialog reopens with the same lines.
   const [show, setShow] = useState<SheetShow>(EVERYTHING);
   const thumb = useRef<HTMLButtonElement>(null);
@@ -43,9 +45,14 @@ export function History() {
     const repeated = library.roasts.find((r) => r.id === id);
     return library.profiles.find((p) => p.id === id)?.name ?? (repeated ? `Repeat of ${batchNumber(repeated.batch)}` : undefined);
   };
-  const profileOf = (id: string | null) => profileName(id) ?? "No profile";
+  /** With the version the roast was run on, where that was recorded. */
+  const profileAs = (id: string | null, version: number | null | undefined) => {
+    const name = profileName(id);
+    return name && version ? `${name} v${version}` : name;
+  };
+  const profileOf = (id: string | null, version?: number | null) => profileAs(id, version) ?? "No profile";
   const needle = query.trim().toLowerCase();
-  const rows = library.roasts.filter((r) => !needle || [r.coffee, profileOf(r.profileId), r.notes].some((s) => s.toLowerCase().includes(needle)));
+  const rows = library.roasts.filter((r) => !needle || [r.coffee, profileOf(r.profileId, r.profileRevision), r.notes].some((s) => s.toLowerCase().includes(needle)));
   const id = selected ?? library.roasts[0]?.id;
 
   // Reloads after an edit, because saving changes the library.
@@ -66,6 +73,7 @@ export function History() {
   }, [id, library]);
 
   const roast = detail?.roast;
+  const saved = library.profiles.find((p) => p.id === roast?.profileId && !p.temporary);
 
   const exportFile = async (kind: ExportKind | "pdf") => {
     if (!detail || !roast) return;
@@ -126,7 +134,7 @@ export function History() {
                       <th scope="row">{batchNumber(r.batch)}</th>
                       <td>{shortDate(r.startedAt)}</td>
                       <td className="coffee">{r.coffee || "Unnamed"}</td>
-                      <td className="muted profile" title={profileOf(r.profileId)}>{profileOf(r.profileId)}</td>
+                      <td className="muted profile" title={profileOf(r.profileId, r.profileRevision)}>{profileOf(r.profileId, r.profileRevision)}</td>
                       <td>{r.greenWeightG} → {r.roastedWeightG ?? "—"} g</td>
                       <td>{temp(r.chargeEt, unit, 0)}{r.batchInSession ? ` · ${ordinal(r.batchInSession)}` : ""}</td>
                       <td className="r">{loss(r.greenWeightG, r.roastedWeightG)}</td>
@@ -146,6 +154,18 @@ export function History() {
               <div className="xs muted">{batchNumber(roast.batch)} · {longDate(roast.startedAt)} · {timeOfDay(roast.startedAt)} · {roast.machine.name}</div>
               <h2 className="h2" style={{ marginTop: 2 }}>{roast.coffee || "Unnamed"}</h2>
             </div>
+            {saved && (
+              <div className="wrap-row small">
+                <span className="grow">
+                  <b>{saved.name}</b>{" "}
+                  <span className="muted">
+                    {roast.profileRevision ? `· version ${roast.profileRevision}` : "· version not recorded"}
+                    {roast.profileRevision && roast.profileRevision !== saved.revision ? ` · now at ${saved.revision}` : ""}
+                  </span>
+                </span>
+                {saved.revision > 1 && <button type="button" className="chip" onClick={() => setComparing(true)}>Compare versions</button>}
+              </div>
+            )}
             <RoastPreview ref={thumb} detail={detail} unit={unit} onOpen={() => setOpen(true)} />
             <div className="stats">
               {([
@@ -229,13 +249,16 @@ export function History() {
         <GraphDialog
           key={roast.id}
           detail={detail}
-          profile={profileName(roast.profileId)}
+          profile={profileAs(roast.profileId, roast.profileRevision)}
           unit={unit}
           show={show}
           onShow={setShow}
           onMoveTp={moveTp}
           onClose={close}
         />
+      )}
+      {comparing && saved && (
+        <VersionDialog profileId={saved.id} name={saved.name} from={roast?.profileRevision} onClose={() => setComparing(false)} />
       )}
     </div>
   );

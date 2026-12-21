@@ -13,6 +13,16 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
+/// A profile as it was, with its own automations. `profile.revision` numbers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileVersion {
+    pub saved_at: String,
+    pub profile: Profile,
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+}
+
 /// One row of the History table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +32,7 @@ pub struct RoastSummary {
     pub started_at: String,
     pub coffee: String,
     pub profile_id: Option<String>,
+    pub profile_revision: Option<u32>,
     pub green_weight_g: f64,
     pub roasted_weight_g: Option<f64>,
     pub loss_pct: Option<f64>,
@@ -43,6 +54,7 @@ impl From<&Roast> for RoastSummary {
             started_at: r.started_at.clone(),
             coffee: r.coffee.clone(),
             profile_id: r.profile_id.clone(),
+            profile_revision: r.profile_revision,
             green_weight_g: r.green_weight_g,
             roasted_weight_g: r.roasted_weight_g,
             loss_pct: r.weight_loss(),
@@ -252,6 +264,29 @@ impl Store {
 
     pub fn save_profile(&self, p: &Profile) -> io::Result<()> {
         write_json(&self.root.join("profiles").join(format!("{}.json", safe_id(&p.id)?)), p)
+    }
+
+    /// `profiles/versions/<id>/<revision>.json`
+    fn versions_dir(&self, id: &str) -> io::Result<PathBuf> {
+        Ok(self.root.join("profiles").join("versions").join(safe_id(id)?))
+    }
+
+    /// The versions kept of one profile, oldest first.
+    pub fn profile_versions(&self, id: &str) -> io::Result<Vec<ProfileVersion>> {
+        let mut out = Vec::new();
+        for path in json_files(&self.versions_dir(id)?) {
+            out.extend(read_json::<ProfileVersion>(&path)?);
+        }
+        out.sort_by_key(|v| v.profile.revision);
+        Ok(out)
+    }
+
+    pub fn save_profile_version(&self, v: &ProfileVersion) -> io::Result<()> {
+        write_json(&self.versions_dir(&v.profile.id)?.join(format!("{}.json", v.profile.revision)), v)
+    }
+
+    pub fn delete_profile_version(&self, id: &str, revision: u32) -> io::Result<()> {
+        fs::remove_file(self.versions_dir(id)?.join(format!("{revision}.json")))
     }
 
     // ----- roasts -----

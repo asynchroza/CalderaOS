@@ -7,8 +7,10 @@ import type { FollowMode } from "../ipc/bindings/FollowMode";
 import type { Profile } from "../ipc/bindings/Profile";
 import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
 import { noticeText } from "../lib/notices";
+import { compareVersions } from "../lib/versions";
 import { insertPoint, movePoint, newProfile, nextStep, ordered } from "../lib/profile";
 import { Automations } from "../screens/Automations";
+import { History } from "../screens/History";
 import { Roast } from "../screens/Roast";
 import { useStore } from "../store";
 import { appState, arrange, calls, intents, library } from "./fixtures";
@@ -81,6 +83,52 @@ describe("editing rules", () => {
     const steps = [...profile.plan!.air].reverse();
     expect(ordered(steps, points).map((s) => s.t)).toEqual([0, 270, 480, 540]);
     expect(nextStep(profile.plan!.air, points)).toEqual({ at: { type: "time", t: 570 }, value: 75, transition: "hold" });
+  });
+});
+
+describe("profile versions", () => {
+  const version = (revision: number, change: Partial<Profile> = {}) => ({ savedAt: "2026-12-01T10:00:00+00:00", profile: { ...profile, revision, ...change }, rules: [] });
+  const points = profile.curve!.points;
+  const plan = profile.plan!;
+  const changed = version(2, {
+    curve: { interpolation: "monotone-cubic", points: points.map((p) => (p.role === "drop" ? { ...p, bt: 212 } : p)) },
+    plan: {
+      // One step moved a little, one changed where it is, one gone.
+      heat: plan.heat.slice(0, 3),
+      air: plan.air.map((s) => (s.at.type === "time" && s.at.t === 540 ? { ...s, at: { type: "time", t: 550 } } : s)),
+      drum: plan.drum.map((s, i) => (i === 1 ? { ...s, value: 60 } : s)),
+    },
+    follow: { toleranceC: 5, maxHeat: 100 },
+  });
+
+  it("lists only what differs", () => {
+    const sections = compareVersions(version(1), changed, "C", String, String);
+    expect(Object.fromEntries(sections.map((s) => [s.title, s.changes]))).toEqual({
+      "Curve points": [{ label: "Drop, 9:45", before: "208°", after: "212°" }],
+      Heat: [{ label: "Step", before: "at Drop · 40% hold", after: null }],
+      Air: [{ label: "Step", before: "9:00 · 75% hold", after: "9:10 · 75% hold" }],
+      Drum: [{ label: "Step, at Dry end", before: "55% hold", after: "60% hold" }],
+      Settings: [{ label: "Stay within", before: "± 3°", after: "± 5°" }],
+    });
+    expect(compareVersions(version(1), version(2), "C", String, String)).toEqual([]);
+  });
+
+  it("shows a roast's version in History and compares it with the latest", async () => {
+    const roast = {
+      id: "a", batch: 1, coffee: "Guji", startedAt: "2026-12-01T10:00:00+00:00", profileId: "p_1", profileRevision: 1,
+      greenWeightG: 150, roastedWeightG: null, lossPct: null, totalS: 600, dtr: null, notes: "", chargeEt: null, soakS: null, batchInSession: null,
+    };
+    arrange(appState(), { ...library, profiles: [{ ...profile, revision: 2 }], roasts: [roast] }, {
+      roast_detail: { roast: { ...roast, machine: { name: "M2" }, samples: [], events: [], automationsRun: [], undone: [] }, ror: [], phases: appState().session.phases },
+      profile_versions: [version(1), changed],
+    });
+    show(<History />);
+    expect(screen.getByRole("table").textContent).toContain("Ethiopia light v1");
+    fireEvent.click(await screen.findByRole("button", { name: "Compare versions" }));
+    const drum = await screen.findByRole("table", { name: "Drum", hidden: true });
+    expect(drum.textContent).toContain("55% hold60% hold");
+    expect(screen.getByText("Roasted as #001")).toBeTruthy();
+    expect(screen.getByText("Not roasted")).toBeTruthy();
   });
 });
 

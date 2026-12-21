@@ -7,7 +7,7 @@ use caldera_core::profile::ProfilePreview;
 use caldera_core::quick::Setting;
 use caldera_core::rules::Rule;
 use caldera_core::settings::Settings;
-use caldera_store::Profile;
+use caldera_store::{Profile, ProfileVersion};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, RunEvent, State};
@@ -50,6 +50,11 @@ fn save_rules(backend: State<Backend>, set: String, rules: Vec<Rule>) -> Out<()>
 #[tauri::command(async)]
 fn save_profile(backend: State<Backend>, profile: Profile) -> Out<Profile> {
     backend.call(|a| a.save_profile(profile))?
+}
+
+#[tauri::command(async)]
+fn profile_versions(backend: State<Backend>, id: String) -> Out<Vec<ProfileVersion>> {
+    backend.call(move |a| a.profile_versions(&id))?
 }
 
 #[tauri::command(async)]
@@ -209,6 +214,7 @@ pub fn run() {
             save_settings,
             save_rules,
             save_profile,
+            profile_versions,
             profile_preview,
             profile_from_roast,
             roast_detail,

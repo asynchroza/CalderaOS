@@ -295,6 +295,10 @@ pub struct Roast {
     pub roasted_weight_g: Option<f64>,
     #[serde(default)]
     pub profile_id: Option<String>,
+    /// The version of that profile at charge. Roasts saved before versions have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub profile_revision: Option<u32>,
     #[serde(default)]
     pub reference_roast_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

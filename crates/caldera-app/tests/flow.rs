@@ -174,6 +174,7 @@ fn past_roast() -> Roast {
         green_weight_g: 175.0,
         roasted_weight_g: None,
         profile_id: Some("p_deleted".into()),
+        profile_revision: None,
         reference_roast_id: None,
         charge_detected: None,
         follow: None,
@@ -237,6 +238,122 @@ fn roasting_again_follows_that_roast_not_its_profile() {
     setup.profile_id = None;
     send(&app, Intent::SetSetup { setup });
     assert!(app.call(|a| a.snapshot().library.profiles).unwrap().is_empty());
+}
+
+fn fixture_profile() -> Profile {
+    let json = include_str!("../../caldera-core/tests/fixtures/ethiopia_light.json");
+    let mut profile: Profile = serde_json::from_str(json).unwrap();
+    profile.id = String::new();
+    profile
+}
+
+fn roast_once(app: &AppHandle, profile_id: &str, batch: u32) -> Roast {
+    let mut setup = app.call(|a| a.snapshot().state.session.setup).unwrap();
+    setup.profile_id = Some(profile_id.into());
+    send(app, Intent::SetSetup { setup });
+    send(app, Intent::NextStage);
+    wait(app, "charge", |s| s.session.phase == Phase::Roasting);
+    send(app, Intent::Drop);
+    send(app, Intent::Save);
+    wait(app, "idle", |s| s.session.phase == Phase::Idle && s.batch == batch + 1);
+    let id = app.call(move |a| a.snapshot().library.roasts.iter().find(|r| r.batch == batch).unwrap().id.clone());
+    let id = id.unwrap();
+    app.call(move |a| a.roast_detail(&id)).unwrap().unwrap().roast
+}
+
+fn save(app: &AppHandle, profile: &Profile) -> Profile {
+    let profile = profile.clone();
+    app.call(move |a| a.save_profile(profile)).unwrap().unwrap()
+}
+
+fn versions(app: &AppHandle, id: &str) -> Vec<u32> {
+    let id = id.to_string();
+    app.call(move |a| a.profile_versions(&id)).unwrap().unwrap().iter().map(|v| v.profile.revision).collect()
+}
+
+#[test]
+fn a_roasted_version_is_kept_and_the_next_edit_makes_a_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _events) = start(dir.path());
+    connect(&app);
+
+    // Nothing has been roasted, so edits amend the first version.
+    let mut profile = save(&app, &fixture_profile());
+    profile.follow.tolerance_c = 4.0;
+    profile = save(&app, &profile);
+    assert_eq!((profile.revision, versions(&app, &profile.id)), (1, vec![1]));
+
+    let first = roast_once(&app, &profile.id, 1);
+    assert_eq!(first.profile_revision, Some(1));
+
+    // A new name alone is not a new version.
+    profile.name = "Renamed".into();
+    profile = save(&app, &profile);
+    assert_eq!(profile.revision, 1);
+
+    // The number the screen sends back is not trusted.
+    profile.follow.tolerance_c = 5.0;
+    profile.revision = 9;
+    profile = save(&app, &profile);
+    assert_eq!((profile.revision, versions(&app, &profile.id)), (2, vec![1, 2]));
+    let id = profile.id.clone();
+    let kept = app.call(move |a| a.profile_versions(&id)).unwrap().unwrap();
+    assert_eq!(kept[0].profile.follow.tolerance_c, 4.0);
+
+    // Taking the change back returns to the first.
+    profile.follow.tolerance_c = 4.0;
+    profile = save(&app, &profile);
+    assert_eq!((profile.revision, versions(&app, &profile.id)), (1, vec![1]));
+
+    // The profile's own automations are part of it.
+    let id = profile.id.clone();
+    let own = vec![rule("own", Trigger::Event { event: EventType::FcStart }, &[(Channel::Air, 60.0)])];
+    app.call(move |a| a.save_rules(&id, own)).unwrap().unwrap();
+    assert_eq!(versions(&app, &profile.id), [1, 2]);
+    let second = roast_once(&app, &profile.id, 2);
+    assert_eq!(second.profile_revision, Some(2));
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    let recorded: Vec<Option<u32>> = library.roasts.iter().map(|r| r.profile_revision).collect();
+    assert_eq!(recorded, [Some(2), Some(1)]);
+}
+
+#[test]
+fn an_edit_during_a_roast_leaves_the_version_being_roasted_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _events) = start(dir.path());
+    connect(&app);
+    let mut profile = save(&app, &fixture_profile());
+    let mut setup = app.call(|a| a.snapshot().state.session.setup).unwrap();
+    setup.profile_id = Some(profile.id.clone());
+    send(&app, Intent::SetSetup { setup });
+    send(&app, Intent::NextStage);
+    wait(&app, "charge", |s| s.session.phase == Phase::Roasting);
+
+    profile.follow.tolerance_c = 5.0;
+    profile = save(&app, &profile);
+    assert_eq!(profile.revision, 2);
+    send(&app, Intent::Drop);
+    send(&app, Intent::Save);
+    wait(&app, "idle", |s| s.session.phase == Phase::Idle && s.batch == 2);
+    let library = app.call(|a| a.snapshot().library).unwrap();
+    assert_eq!(library.roasts[0].profile_revision, Some(1));
+}
+
+#[test]
+fn a_profile_roasted_before_versions_keeps_what_it_was_as_the_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = caldera_store::Store::open(dir.path()).unwrap();
+    let mut old = fixture_profile();
+    old.id = "p_old".into();
+    store.save_profile(&old).unwrap();
+    let mut roast = past_roast();
+    roast.profile_id = Some(old.id.clone());
+    store.save_roast(&roast, 30.0).unwrap();
+
+    let (app, _events) = start(dir.path());
+    old.follow.tolerance_c = 5.0;
+    assert_eq!(save(&app, &old).revision, 2);
+    assert_eq!(versions(&app, "p_old"), [1, 2]);
 }
 
 #[test]
@@ -358,6 +475,7 @@ fn export_typescript_bindings() {
     RoastDetail::export_all_to(dir).unwrap();
     PreviewResult::export_all_to(dir).unwrap();
     ExportKind::export_all_to(dir).unwrap();
+    caldera_store::ProfileVersion::export_all_to(dir).unwrap();
     caldera_core::profile::ProfilePreview::export_all_to(dir).unwrap();
     caldera_core::quick::Setting::export_all_to(dir).unwrap();
     caldera_bluetooth::Device::export_all_to(dir).unwrap();

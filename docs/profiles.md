@@ -37,6 +37,20 @@ leaves the controls to you.
 | **Undo** | Removes the last stage marked, by you or by the profile. Dry end and First crack then wait for your tap: Air and Drum go back to what they were just before the mark and stay there until you mark it |
 | **Drop now** | Ends the roast. CalderaOS never drops for you |
 
+## Versions
+
+A profile is numbered in versions, so that roasts run on different versions can be told apart.
+History shows the version each roast used. **Versions** on the profile (Automations), or
+**Compare versions** on a roast, lists what differs between any two: curve points, Heat, Air and
+Drum steps, the profile's own automations and its settings.
+
+A version that has been roasted never changes: your next edit makes a new one. Until then, edits
+change the version in place, and taking them all back returns to the one before. A new name alone
+is not a new version. The Safety and Every roast rules belong to no profile and are not versioned.
+
+Roasts saved before versions show no version. For a profile they used, version 1 is the profile as
+it was when you updated. Versions are kept in `profiles/versions/<id>/` in the data folder.
+
 ## Batch to batch
 
 The drum keeps heat from the roast before, so the same profile runs faster on a warm machine. The

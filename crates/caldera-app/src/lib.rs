@@ -7,6 +7,7 @@ mod types;
 pub use types::*;
 
 use caldera_core::model::{LinkKind, MachineRef, Roast};
+use caldera_core::profile::runs_the_same;
 use caldera_core::rules::Rule;
 use caldera_core::session::{Effect, Notice, Phase, Session, Setup};
 use caldera_core::settings::{MachineConfig, Settings};
@@ -14,7 +15,7 @@ use caldera_core::thermal::Reference;
 use caldera_machine::definition::{self, Definition};
 use caldera_machine::fake::FakeRoaster;
 use caldera_machine::{driver, ConnectionState, DriverConfig, DriverEvent, DriverHandle, LinkRequest, Registry};
-use caldera_store::{Profile, RoastSummary, Store};
+use caldera_store::{Profile, ProfileVersion, RoastSummary, Store};
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -201,7 +202,7 @@ impl App {
             session.set_setup(setup, None);
         }
         let speed = config.simulate.unwrap_or(1.0).max(0.1);
-        Ok(App {
+        let mut app = App {
             store,
             settings,
             rules,
@@ -226,7 +227,9 @@ impl App {
             last_autosave: Instant::now(),
             sent_samples: 0,
             unsaved,
-        })
+        };
+        app.record_versions();
+        Ok(app)
     }
 
     /// Seconds on the session's clock.
@@ -512,6 +515,60 @@ impl App {
         self.notice(Notice::Saved { batch: roast.batch });
         self.emit_library();
         Ok(())
+    }
+
+    /// Keeps the versions of a saved profile in step with what it now runs. A version that has
+    /// been roasted is never changed: the next edit makes a new one. Until then edits amend it.
+    fn record_version(&mut self, id: &str) -> io::Result<()> {
+        let Some(at) = self.profiles.iter().position(|p| p.id == id) else { return Ok(()) };
+        let mut profile = self.profiles[at].clone();
+        let rules: Vec<Rule> = self.rules.iter().filter(|r| r.set == id).cloned().collect();
+        let mut history = self.store.profile_versions(id)?;
+        let latest = history.pop();
+        let same = |v: &ProfileVersion| runs_the_same((&v.profile, &v.rules), (&profile, &rules));
+        let mut write = true;
+        if let Some(latest) = &latest {
+            let revision = latest.profile.revision;
+            if same(latest) {
+                (profile.revision, write) = (revision, false);
+            } else if self.was_roasted(id, revision) {
+                profile.revision = revision + 1;
+            } else if let Some(before) = history.last().filter(|v| same(v)) {
+                // The edits since were all taken back.
+                (profile.revision, write) = (before.profile.revision, false);
+                self.store.delete_profile_version(id, revision)?;
+            } else {
+                profile.revision = revision;
+            }
+        }
+        if write {
+            let saved_at = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+            self.store.save_profile_version(&ProfileVersion { saved_at, profile: profile.clone(), rules })?;
+        }
+        if profile.revision != self.profiles[at].revision {
+            self.store.save_profile(&profile)?;
+            self.profiles[at] = profile;
+        }
+        Ok(())
+    }
+
+    /// For profiles saved before versions, or changed on disk. One that cannot be recorded must
+    /// not keep the app from opening; saving it says why.
+    fn record_versions(&mut self) {
+        let ids: Vec<String> = self.profiles.iter().map(|p| p.id.clone()).collect();
+        for id in ids {
+            if let Err(e) = self.record_version(&id) {
+                eprintln!("could not keep a version of profile {id}: {e}");
+            }
+        }
+    }
+
+    fn was_roasted(&self, id: &str, revision: u32) -> bool {
+        // Roasts from before versions were recorded count against the first.
+        let of = |profile: Option<&str>, r: Option<u32>| profile == Some(id) && r.unwrap_or(1) == revision;
+        self.roasts.iter().any(|r| of(r.profile_id.as_deref(), r.profile_revision))
+            || self.unsaved.iter().any(|(_, r)| of(r.profile_id.as_deref(), r.profile_revision))
+            || self.session.charged_profile() == Some((id, revision))
     }
 
     fn profile(&self, id: &str) -> Option<&Profile> {

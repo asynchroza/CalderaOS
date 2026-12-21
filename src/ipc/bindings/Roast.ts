@@ -12,7 +12,11 @@ import type { Units } from "./Units";
 /**
  * The roast file.
  */
-export type Roast = { format: string, version: number, id: string, batch: number, startedAt: string, machine: MachineRef, coffee: string, greenWeightG: number, roastedWeightG: number | null, profileId: string | null, referenceRoastId: string | null, chargeDetected?: ChargeSource, follow?: FollowLog, 
+export type Roast = { format: string, version: number, id: string, batch: number, startedAt: string, machine: MachineRef, coffee: string, greenWeightG: number, roastedWeightG: number | null, profileId: string | null, 
+/**
+ * The version of that profile at charge. Roasts saved before versions have none.
+ */
+profileRevision?: number, referenceRoastId: string | null, chargeDetected?: ChargeSource, follow?: FollowLog, 
 /**
  * The machine's state at charge. Roasts saved before it was recorded have none.
  */

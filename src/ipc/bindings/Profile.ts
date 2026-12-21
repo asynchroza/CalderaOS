@@ -9,7 +9,11 @@ import type { Plan } from "./Plan";
  * A set of automation rules, and, when it has a curve and a plan, something that can be
  * followed. Profiles made before curves existed have only a reference roast.
  */
-export type Profile = { format: string, version: number, id: string, name: string, machineId: string | null, createdAt: string, createdFrom?: Origin, referenceRoastId?: string, curve?: CurveSpec, plan?: Plan, follow: FollowSettings, charge: ChargeSettings, 
+export type Profile = { format: string, version: number, id: string, 
+/**
+ * Which version of this profile this is, from 1. Not `version`, which is the file format.
+ */
+revision: number, name: string, machineId: string | null, createdAt: string, createdFrom?: Origin, referenceRoastId?: string, curve?: CurveSpec, plan?: Plan, follow: FollowSettings, charge: ChargeSettings, 
 /**
  * Made for one roast (Roast again) and never written to disk.
  */

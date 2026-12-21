@@ -38,6 +38,7 @@ export function newProfile(machineId: string | null): Profile {
     format: "calderaos.profile",
     version: 1,
     id: "",
+    revision: 1,
     name: "New profile",
     machineId,
     createdAt: "",

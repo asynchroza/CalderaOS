@@ -158,6 +158,14 @@ impl App {
         self.rules.retain(|r| r.set != set);
         self.rules.extend(rules);
         self.session.set_rules(self.rules.clone());
+        let revision = |app: &Self| app.profiles.iter().find(|p| p.id == set).map(|p| p.revision);
+        let before = revision(self);
+        self.record_version(set).map_err(io_err("keep the profile version"))?;
+        if revision(self) != before {
+            // The next charge has to record the new one.
+            let setup = self.session.setup().clone();
+            self.apply_setup(setup);
+        }
         self.emit_library();
         self.emit_state();
         Ok(())
@@ -184,16 +192,25 @@ impl App {
             profile.id = format!("p_{}", now.timestamp_millis());
             profile.created_at = now.to_rfc3339();
         }
+        // Numbered here, whatever the screen sent back.
+        profile.revision = self.profiles.iter().find(|p| p.id == profile.id).map_or(1, |p| p.revision);
         self.store.save_profile(&profile).map_err(io_err("save the profile"))?;
         match self.profiles.iter_mut().find(|p| p.id == profile.id) {
             Some(slot) => *slot = profile.clone(),
             None => self.profiles.push(profile.clone()),
         }
+        self.record_version(&profile.id).map_err(io_err("keep the profile version"))?;
+        profile.revision = self.profiles.iter().find(|p| p.id == profile.id).map_or(profile.revision, |p| p.revision);
         let setup = self.session.setup().clone();
         self.apply_setup(setup);
         self.emit_library();
         self.emit_state();
         Ok(profile)
+    }
+
+    /// Every version kept of a profile, oldest first.
+    pub fn profile_versions(&self, id: &str) -> Result<Vec<ProfileVersion>, String> {
+        self.store.profile_versions(id).map_err(io_err("read the profile versions"))
     }
 
     /// The curve, rise and plan lanes of a profile that may not be saved yet.
@@ -323,6 +340,7 @@ impl App {
         (self.registry, self.machine_problems) = roasters(&store);
         self.store = store;
         self.reload_roasts();
+        self.record_versions();
         self.settings = settings;
         self.session.set_settings(self.settings.clone());
         self.session.set_rules(self.rules.clone());

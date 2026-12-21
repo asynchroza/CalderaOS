@@ -133,6 +133,7 @@ fn a_past_roast_becomes_a_curve_and_the_controls_used() {
         green_weight_g: 150.0,
         roasted_weight_g: None,
         profile_id: None,
+        profile_revision: None,
         reference_roast_id: None,
         charge_detected: None,
         follow: None,

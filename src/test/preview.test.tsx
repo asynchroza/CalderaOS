@@ -241,9 +241,9 @@ describe("History detail panel", () => {
   const phases = phasesOf(493.6, 223.9, 442.3);
   const roast = {
     id: "r", batch: 3, coffee: "", startedAt: "2026-12-20T19:20:00+02:00", machine: { name: "Kaleido M2 Lite" },
-    profileId: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [], undone: [],
+    profileId: null, profileRevision: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [], undone: [],
   };
-  const summary = { id: "r", batch: 3, coffee: "", startedAt: roast.startedAt, profileId: null, greenWeightG: 150, roastedWeightG: 131, lossPct: 12.7, totalS: 493.6, dtr: phases.dtr, notes: "", chargeEt: 180, soakS: 0, batchInSession: 1 };
+  const summary = { id: "r", batch: 3, coffee: "", startedAt: roast.startedAt, profileId: null, profileRevision: null, greenWeightG: 150, roastedWeightG: 131, lossPct: 12.7, totalS: 493.6, dtr: phases.dtr, notes: "", chargeEt: 180, soakS: 0, batchInSession: 1 };
 
   async function open() {
     arrange(appState(), { ...library, roasts: [summary] }, { roast_detail: { roast, ror: [], phases } });

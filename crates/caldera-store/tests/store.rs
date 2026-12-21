@@ -19,6 +19,7 @@ fn roast() -> Roast {
         green_weight_g: 150.0,
         roasted_weight_g: Some(130.0),
         profile_id: None,
+        profile_revision: None,
         reference_roast_id: None,
         units: Units::default(),
         events: vec![

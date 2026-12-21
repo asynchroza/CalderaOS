@@ -7,6 +7,7 @@ import type { RoastDetail } from "../ipc/bindings/RoastDetail";
 import type { Rule } from "../ipc/bindings/Rule";
 import { RoastChart } from "../components/RoastChart";
 import { Switch } from "../components/ui";
+import { VersionDialog } from "../components/VersionDialog";
 import { describeRule } from "../lib/describe";
 import { batchNumber, clock, temp } from "../lib/format";
 import { attempt, useStore, type EditorRequest } from "../store";
@@ -23,6 +24,7 @@ export function Automations() {
   const editing = useStore((s) => s.editing);
   const [ruleId, setRuleId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const [reference, setReference] = useState<RoastDetail | null>(null);
   const [preview, setPreview] = useState<PreviewResult[]>([]);
 
@@ -112,7 +114,7 @@ export function Automations() {
                 <h1 className="h2" style={{ fontSize: 24 }}>{current.name}</h1>
                 <div className="small muted" style={{ marginTop: 2 }}>
                   {profile
-                    ? `${batch ? `Reference roast ${batch} · ${reference!.roast.machine.name} · ${reference!.roast.greenWeightG} g. ` : ""}Rules here run only when this profile is selected.`
+                    ? `Version ${profile.revision}. ${batch ? `Reference roast ${batch} · ${reference!.roast.machine.name} · ${reference!.roast.greenWeightG} g. ` : ""}Rules here run only when this profile is selected.`
                     : setId === "safety"
                       ? "Protects the machine. These rules can be adjusted but never turned off."
                       : "These rules run on every roast, whatever profile is selected."}
@@ -124,6 +126,7 @@ export function Automations() {
                     {profile.curve ? "Edit profile" : "Add a curve"}
                   </button>
                   <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} onClick={() => setPicking(true)}>Change reference</button>
+                  <button type="button" className="btn on-s2" style={{ height: 44, fontSize: 13 }} onClick={() => setComparing(true)}>Versions</button>
                 </>
               )}
             </div>
@@ -194,6 +197,8 @@ export function Automations() {
           )}
         </aside>
       </div>
+
+      {comparing && profile && <VersionDialog profileId={profile.id} name={profile.name} onClose={() => setComparing(false)} />}
 
       {picking && profile && (
         <RoastPicker

@@ -366,6 +366,8 @@ pub struct Session {
     notes: String,
     /// The selected profile.
     profile: Option<Profile>,
+    /// The saved profile selected at charge, and its version then.
+    charged_profile: Option<(String, u32)>,
     /// The profile this roast is following.
     follow: Option<Follow>,
     follow_log: FollowLog,
@@ -413,6 +415,7 @@ impl Session {
             roasted_weight_g: None,
             notes: String::new(),
             profile: None,
+            charged_profile: None,
             follow: None,
             follow_log: FollowLog::default(),
             undone: Vec::new(),
@@ -951,6 +954,12 @@ impl Session {
 
     // ----- finishing -----
 
+    /// The profile version the roast in progress, or waiting to be saved, was charged with.
+    pub fn charged_profile(&self) -> Option<(&str, u32)> {
+        let recording = matches!(self.phase, Phase::Roasting | Phase::Cooling);
+        self.charged_profile.as_ref().filter(|_| recording).map(|(id, revision)| (id.as_str(), *revision))
+    }
+
     /// The finished roast, or `None` outside cooling.
     pub fn finish(&self, id: String, batch: u32, started_at: String, machine: MachineRef) -> Option<Roast> {
         (self.phase == Phase::Cooling).then(|| self.roast_so_far(id, batch, started_at, machine))
@@ -969,6 +978,11 @@ impl Session {
             green_weight_g: self.setup.green_weight_g,
             roasted_weight_g: self.roasted_weight_g,
             profile_id: self.setup.profile_id.clone(),
+            profile_revision: self
+                .charged_profile
+                .as_ref()
+                .filter(|(id, _)| Some(id) == self.setup.profile_id.as_ref())
+                .map(|&(_, revision)| revision),
             reference_roast_id: self.setup.reference_roast_id.clone(),
             charge_detected: self.charge_detected,
             follow: self.follow_record(),
@@ -990,6 +1004,7 @@ impl Session {
         self.preheat = None;
         self.charged_at = now - end;
         self.dropped_at = now;
+        self.charged_profile = roast.profile_id.clone().zip(roast.profile_revision);
         self.setup = Setup {
             profile_id: roast.profile_id,
             reference_roast_id: roast.reference_roast_id,
@@ -1027,6 +1042,7 @@ impl Session {
         self.follow = None;
         self.follow_log = FollowLog::default();
         self.undone.clear();
+        self.charged_profile = None;
         self.charge_detected = None;
         self.unproven = None;
         self.pre_charge = None;
@@ -1250,6 +1266,11 @@ impl Session {
     /// the first of the readings `since`.
     fn start_roast(&mut self, now: f64, source: ChargeSource, since: &[Recent], out: &mut Vec<Effect>) {
         let follow = self.followable_profile().cloned().and_then(Follow::new);
+        self.charged_profile = self
+            .profile
+            .as_ref()
+            .filter(|p| !p.temporary && Some(&p.id) == self.setup.profile_id.as_ref())
+            .map(|p| (p.id.clone(), p.revision));
         let charged_at = since.first().map_or(now, |r| r.now);
         let pre_charge = self.pre_charge_record(charged_at);
         if let (ChargeSource::Manual, Some(p)) = (source, &self.preheat) {

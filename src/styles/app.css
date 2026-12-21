@@ -116,6 +116,11 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 12px; font: inher
 .toast button { min-width: 44px; min-height: 44px; margin: -10px -12px -10px 0; color: inherit; font-size: 18px; }
 dialog { border: none; border-radius: 22px; background: var(--s1); color: var(--tx); padding: 20px; box-shadow: var(--shadow); width: min(420px, calc(100vw - 32px)); }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
+dialog:has(.diff) { width: min(640px, calc(100vw - 32px)); }
+.diff { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.diff th, .diff td { padding: 6px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid var(--s2); }
+.diff thead th { color: var(--mu); font-size: 12px; }
+.diff tbody th { font-weight: 500; }
 
 /* Automations */
 .cols { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }

@@ -22,9 +22,9 @@ const ror = samples.filter((s) => s.t >= 70).map((s) => ({ t: s.t, v: s.t / 100 
 
 const roast = {
   id: "r", batch: 1, coffee: "Sheka", startedAt: "2026-12-20T18:29:00+02:00", machine: { name: "Kaleido M2 Lite" },
-  profileId: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [], undone: [],
+  profileId: null, profileRevision: null, greenWeightG: 150, roastedWeightG: 131, notes: "", samples, events, automationsRun: [], undone: [],
 };
-const summary = { id: "r", batch: 1, coffee: "Sheka", startedAt: roast.startedAt, profileId: null, greenWeightG: 150, roastedWeightG: 131, lossPct: 12.7, totalS: 528, dtr: 0.18, notes: "", chargeEt: 166.6, soakS: 120, batchInSession: 2 };
+const summary = { id: "r", batch: 1, coffee: "Sheka", startedAt: roast.startedAt, profileId: null, profileRevision: null, greenWeightG: 150, roastedWeightG: 131, lossPct: 12.7, totalS: 528, dtr: 0.18, notes: "", chargeEt: 166.6, soakS: 120, batchInSession: 2 };
 
 /** Where a time sits on the sheet, whose axis ends at 10:00 and which jsdom draws at full size. */
 const at = (t: number) => ({ clientX: 40 + (t * 945) / 600, clientY: 100 });

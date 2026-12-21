@@ -4,6 +4,7 @@
 
 use crate::maths::{detect_tp, RorPoint};
 use crate::model::{Channel, EventType, Roast, Sample};
+use crate::rules::Rule;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -183,6 +184,10 @@ fn version() -> u32 {
     PROFILE_VERSION
 }
 
+fn first_revision() -> u32 {
+    1
+}
+
 /// A set of automation rules, and, when it has a curve and a plan, something that can be
 /// followed. Profiles made before curves existed have only a reference roast.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -193,6 +198,9 @@ pub struct Profile {
     #[serde(default = "version")]
     pub version: u32,
     pub id: String,
+    /// Which version of this profile this is, from 1. Not `version`, which is the file format.
+    #[serde(default = "first_revision")]
+    pub revision: u32,
     pub name: String,
     #[serde(default)]
     pub machine_id: Option<String>,
@@ -226,6 +234,7 @@ impl Profile {
             format: format_name(),
             version: version(),
             id,
+            revision: first_revision(),
             name,
             machine_id: None,
             created_at,
@@ -313,6 +322,20 @@ impl Profile {
         }
         Ok(())
     }
+}
+
+// ----- versions -----
+
+/// Would a roast run the same from either? Names and where a profile came from change nothing.
+pub fn runs_the_same((a, a_rules): (&Profile, &[Rule]), (b, b_rules): (&Profile, &[Rule])) -> bool {
+    let rule = |r: &Rule| (r.enabled, r.trigger.clone(), r.actions.clone(), r.repeat, r.hysteresis);
+    a.machine_id == b.machine_id
+        && a.reference_roast_id == b.reference_roast_id
+        && a.curve == b.curve
+        && a.plan == b.plan
+        && a.follow == b.follow
+        && a.charge == b.charge
+        && a_rules.iter().map(rule).eq(b_rules.iter().map(rule))
 }
 
 // ----- maths -----

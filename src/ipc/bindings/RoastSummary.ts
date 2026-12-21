@@ -3,7 +3,7 @@
 /**
  * One row of the History table.
  */
-export type RoastSummary = { id: string, batch: number, startedAt: string, coffee: string, profileId: string | null, greenWeightG: number, roastedWeightG: number | null, lossPct: number | null, totalS: number, dtr: number | null, notes: string, 
+export type RoastSummary = { id: string, batch: number, startedAt: string, coffee: string, profileId: string | null, profileRevision: number | null, greenWeightG: number, roastedWeightG: number | null, lossPct: number | null, totalS: number, dtr: number | null, notes: string, 
 /**
  * Air temperature as the beans went in.
  */
