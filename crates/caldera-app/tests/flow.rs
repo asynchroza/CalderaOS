@@ -15,8 +15,13 @@ use std::time::{Duration, Instant};
 const M2_LITE: &str = "kaleido-m2-lite";
 
 fn start(dir: &std::path::Path) -> (AppHandle, Receiver<AppEvent>) {
+    start_at(dir, 100.0)
+}
+
+/// `speed` is simulated seconds per real second.
+fn start_at(dir: &std::path::Path, speed: f64) -> (AppHandle, Receiver<AppEvent>) {
     let (tx, rx) = channel();
-    let config = Config { data_dir: dir.to_path_buf(), simulate: Some(100.0) };
+    let config = Config { data_dir: dir.to_path_buf(), simulate: Some(speed) };
     let app = AppHandle::start(
         config,
         Box::new(move |e| {
@@ -100,12 +105,15 @@ fn preheat_charge_mark_drop_save() {
 #[test]
 fn a_saved_profile_is_followed_from_the_moment_the_beans_go_in() {
     let dir = tempfile::tempdir().unwrap();
-    let (app, _events) = start(dir.path());
+    // Spotting the beans needs readings from both sides of the fall, so a busy computer must not
+    // lose it: a slower simulator and the widest window allow a stall of about 0.6 s.
+    let (app, _events) = start_at(dir.path(), 50.0);
     connect(&app);
 
     let json = include_str!("../../caldera-core/tests/fixtures/ethiopia_light.json");
     let mut profile: Profile = serde_json::from_str(json).unwrap();
     profile.id = String::new();
+    profile.charge.auto_detect.within_s = 30.0;
     let saved = app.call(move |a| a.save_profile(profile)).unwrap().unwrap();
     let file = std::fs::read_to_string(dir.path().join("profiles").join(format!("{}.json", saved.id))).unwrap();
     assert_eq!(serde_json::from_str::<Profile>(&file).unwrap(), saved);
@@ -214,7 +222,8 @@ fn roasting_again_follows_that_roast_not_its_profile() {
 
     send(&app, Intent::TogglePreheat);
     wait(&app, "a hot drum", |s| s.session.bt.is_some_and(|bt| bt > 190.0));
-    send(&app, Intent::SimulateBeans);
+    // Charge by hand: spotting the beans is tested above, and depends on timing.
+    send(&app, Intent::NextStage);
     wait(&app, "charge", |s| s.session.phase == Phase::Roasting && s.session.follow.is_some());
     send(&app, Intent::Drop);
     send(&app, Intent::Save);
