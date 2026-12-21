@@ -1,11 +1,12 @@
 // The roast graph, drawn as SVG.
-import { memo, type Ref } from "react";
+import { memo, useState, type MouseEvent, type Ref } from "react";
 import type { Event } from "../ipc/bindings/Event";
 import type { ProfilePreview } from "../ipc/bindings/ProfilePreview";
 import type { RorPoint } from "../ipc/bindings/RorPoint";
 import type { Sample } from "../ipc/bindings/Sample";
 import type { TempUnit } from "../ipc/bindings/TempUnit";
 import { clock, fromUnit, temp } from "../lib/format";;
+import { nearest, resolve } from "../lib/graph";
 
 /** A pause longer than this between readings is drawn as a gap. */
 export const GAP_S = 5;
@@ -70,6 +71,8 @@ export interface Development {
 
 /** The shaded area is labelled only when it is wide enough to hold it. */
 const LABEL_MIN_WIDTH = 70;
+/** A time label this close to the cursor's pill is left out. */
+const PILL_CLEAR = 44;
 
 interface Props {
   samples: Sample[];
@@ -124,6 +127,62 @@ function ProfileUnder({ profile, X, Y, YR, path, unit, c, ror }: {
   );
 }
 
+/**
+ * The time axis, and a cursor that reads the time under the pointer, snapping to events. It keeps
+ * its own state, so following the pointer does not redraw the curves.
+ */
+function TimeAxis({ tMax, events, samples, ror, show, X, Y, YR, c }: {
+  tMax: number;
+  events: Event[];
+  samples: Sample[];
+  ror: RorPoint[];
+  show: { bt: boolean; et: boolean; ror: boolean };
+  X: (t: number) => number;
+  Y: (v: number) => number;
+  YR: (r: number) => number;
+  c: typeof CSS_PALETTE;
+}) {
+  // Where the pointer is, not the time there: the axis grows under a pointer held still.
+  const [pointer, setPointer] = useState<number | null>(null);
+  const perSecond = X(1) - X(0);
+  const cursor = pointer === null ? null : resolve({ t: Math.max(0, Math.min(tMax, Math.round((pointer - X(0)) / perSecond))) }, events);
+  const cx = cursor ? X(cursor.t) : 0;
+  const pill = Math.min(cx, 972);
+  const sample = cursor ? nearest(samples, cursor.t, GAP_S) : undefined;
+  const rate = cursor ? nearest(ror, cursor.t, 1) : undefined;
+  const step = tMax > 1500 ? 2 : 1;
+  const minutes = Array.from({ length: Math.floor(tMax / 60 / step) + 1 }, (_, i) => i * step);
+  const dot = (cy: number, r: number, fill: string, key: string) => <circle data-dot={key} cx={cx} cy={cy} r={r} fill={fill} stroke="var(--s1)" strokeWidth={2} />;
+
+  const follow = (e: MouseEvent<SVGRectElement>) => {
+    const box = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
+    // The drawing is centred when the box is not its shape.
+    const scale = Math.min(box.width / 1000, box.height / 500) || 1;
+    setPointer((e.clientX - box.left - (box.width - 1000 * scale) / 2) / scale);
+  };
+
+  return (
+    <g fontFamily="Inter, sans-serif">
+      <g fontSize={10} fill={c.text}>
+        {minutes.map((m) => (cursor && Math.abs(X(m * 60) - pill) < PILL_CLEAR ? null : (
+          <text key={m} data-minute={m} x={X(m * 60)} y={492} textAnchor={m === 0 ? "start" : "middle"}>{m}:00</text>
+        )))}
+      </g>
+      {cursor && (
+        <g data-cursor>
+          <line x1={cx} x2={cx} y1={30} y2={479} stroke={c.selected} strokeWidth={1.2} />
+          {sample && show.bt && dot(Y(sample.bt), 5.5, c.bt, "bt")}
+          {sample && show.et && dot(Y(sample.et), 4.5, c.et, "et")}
+          {rate && show.ror && dot(YR(Math.max(0, Math.min(ROR_MAX, rate.v))), 4.5, c.ror, "ror")}
+          <rect x={pill - 28} y={478} width={56} height={21} rx={10.5} fill="var(--cta)" />
+          <text data-pill x={pill} y={492.5} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--oncta)">{clock(cursor.t)}</text>
+        </g>
+      )}
+      <rect data-hover x={0} y={0} width={1000} height={500} fill="none" pointerEvents="all" cursor="crosshair" onMouseMove={follow} onMouseLeave={() => setPointer(null)} />
+    </g>
+  );
+}
+
 export const RoastChart = memo(function RoastChart(props: Props) {
   const { samples, events = [], reference, ror = [], live, markers = [], profile, development, unit, label, svgRef } = props;
   const c = props.palette ?? CSS_PALETTE;
@@ -145,8 +204,6 @@ export const RoastChart = memo(function RoastChart(props: Props) {
   };
 
   const ticks = tempTicks(unit);
-  const step = tMax > 1440 ? 4 : 2;
-  const minutes = Array.from({ length: Math.floor(tMax / 60 / step) + 1 }, (_, i) => i * step);
   const now = live ? samples[samples.length - 1] : undefined;
   const font = { fontFamily: "Inter, sans-serif" };
 
@@ -163,9 +220,6 @@ export const RoastChart = memo(function RoastChart(props: Props) {
         ))}
         {rorTicks(unit).map((r, i) => (
           <text key={r.shown} x={983} y={YR(r.value) - 5} textAnchor="end">{i === 2 ? `${r.shown} °/min` : r.shown}</text>
-        ))}
-        {minutes.map((m) => (
-          <text key={m} x={X(m * 60)} y={492} textAnchor={m === 0 ? "start" : "middle"}>{m}:00</text>
         ))}
       </g>
 
@@ -231,6 +285,8 @@ export const RoastChart = memo(function RoastChart(props: Props) {
           </text>
         </g>
       ))}
+
+      <TimeAxis tMax={tMax} events={events} samples={samples} ror={ror} show={show} X={X} Y={Y} YR={YR} c={c} />
     </svg>
   );
 });

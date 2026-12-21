@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { Event } from "../ipc/bindings/Event";
 import type { Phases } from "../ipc/bindings/Phases";
+import { RoastChart } from "../components/RoastChart";
 import { axisEnd, describe as describeMoment, resolve } from "../lib/graph";
 import { History } from "../screens/History";
 import { appState, arrange, calls, library } from "./fixtures";
@@ -16,7 +17,7 @@ const phases: Phases = {
   dryingShare: (248 / 528) * 100, maillardShare: (183 / 528) * 100, developmentShare: (97 / 528) * 100, dtr: 97 / 528,
 };
 // One reading a second, each value recognisable from its time.
-const samples = Array.from({ length: 529 }, (_, t) => ({ t, bt: 100 + t / 10, et: 150 + t / 100, heat: t < 431 ? 60 : 45, air: 30, drum: 60 }));
+const samples = Array.from({ length: 529 }, (_, t) => ({ t, bt: 100 + t / 10, et: 150 + t / 100, heat: t < 431 ? 60 : 45, air: 30, drum: 60, target: 220 }));
 const ror = samples.filter((s) => s.t >= 70).map((s) => ({ t: s.t, v: s.t / 100 }));
 
 const roast = {
@@ -162,5 +163,50 @@ describe("History graph dialog", () => {
     await openGraph();
     fireEvent.click(screen.getAllByRole("button", { name: /1 second later/ }).at(-1)!);
     expect(calls("update_roast")[0]).toMatchObject({ id: "r", tp_t: 41 });
+  });
+});
+
+describe("roast chart cursor", () => {
+  /** Where a time sits on the chart, whose axis ends at 12:00 and which jsdom draws at full size. */
+  const over = (t: number) => ({ clientX: 40 + (t * 945) / 720, clientY: 100 });
+
+  function chart() {
+    const view = render(<RoastChart label="Roast curves" unit="C" samples={samples} events={events} ror={ror} />);
+    const svg = view.container.querySelector("svg")!;
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500 }) as DOMRect;
+    const area = svg.querySelector("[data-hover]")!;
+    const pill = () => svg.querySelector("[data-pill]")?.textContent;
+    return { svg, area, pill };
+  }
+
+  it("shows the time under the pointer until it leaves", () => {
+    const { svg, area, pill } = chart();
+    expect(pill()).toBeUndefined();
+    fireEvent.mouseMove(area, over(333));
+    expect(pill()).toBe("5:33");
+    expect(svg.querySelectorAll("[data-dot]")).toHaveLength(3);
+    fireEvent.mouseLeave(area);
+    expect(pill()).toBeUndefined();
+  });
+
+  it("snaps to an event such as first crack", () => {
+    const { area, pill } = chart();
+    fireEvent.mouseMove(area, over(435));
+    expect(pill()).toBe("7:11");
+  });
+
+  it("reads past the last reading, with nothing to mark there", () => {
+    const { svg, area, pill } = chart();
+    fireEvent.mouseMove(area, over(660));
+    expect(pill()).toBe("11:00");
+    expect(svg.querySelector("[data-dot]")).toBeNull();
+  });
+
+  it("labels every minute, leaving out the one under the pill", () => {
+    const { svg, area } = chart();
+    expect(svg.querySelectorAll("[data-minute]")).toHaveLength(13);
+    fireEvent.mouseMove(area, over(300));
+    expect(svg.querySelector('[data-minute="5"]')).toBeNull();
+    expect(svg.querySelectorAll("[data-minute]")).toHaveLength(12);
   });
 });
